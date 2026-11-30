@@ -1,6 +1,7 @@
 import { Overlay, type ConnectedPosition, type OverlayRef } from '@angular/cdk/overlay';
 import { ComponentPortal } from '@angular/cdk/portal';
 import { Injector } from '@angular/core';
+import { FloatingMenus } from '@coolms/core-angular';
 import { Extension, type Editor } from '@tiptap/core';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
@@ -31,19 +32,36 @@ class TableBubbleMenuController {
     private readonly overlay: Overlay;
     private overlayRef: OverlayRef | null = null;
     private anchorEl: HTMLElement | null = null;
+    private readonly floating: FloatingMenus;
+    /** The table whose menu closed because another floating menu opened; stays closed until the selection leaves it. */
+    private displacedFrom: HTMLElement | null = null;
+
+    /** Closes the menu when another floating menu opens, without moving the focus. */
+    private readonly closeFloating = (): void => {
+        this.displacedFrom = this.anchorEl;
+        this.close();
+    };
 
     constructor(private readonly editor: Editor, private readonly injector: Injector) {
         this.overlay = injector.get(Overlay);
+        this.floating = injector.get(FloatingMenus);
     }
 
     update(view: EditorView): void {
         const anchor = this.editor.isEditable ? this.findTableElement(view) : null;
         if (!anchor) {
+            this.displacedFrom = null;
             this.close();
             return;
         }
         if (this.overlayRef && this.anchorEl === anchor) {
             return; // same table, already shown
+        }
+        if (this.displacedFrom !== null) {
+            if (this.displacedFrom === anchor) {
+                return; // closed for another floating menu, same table
+            }
+            this.displacedFrom = null;
         }
         this.close(); // first show, or the selection jumped to another table
         this.open(anchor);
@@ -72,12 +90,15 @@ class TableBubbleMenuController {
         });
         this.overlayRef.attach(new ComponentPortal(TableBubbleMenuComponent, null, childInjector));
         this.anchorEl = anchor;
+        // One floating menu open in the whole app: opening this one closes the one before it.
+        this.floating.claim(this.closeFloating);
     }
 
     private close(): void {
         if (this.overlayRef) {
             this.overlayRef.dispose();
             this.overlayRef = null;
+            this.floating.release(this.closeFloating);
         }
         this.anchorEl = null;
     }

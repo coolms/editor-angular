@@ -4,6 +4,7 @@ import {
 } from '@angular/cdk/overlay';
 import { ComponentPortal } from '@angular/cdk/portal';
 import { Injector, signal, type WritableSignal } from '@angular/core';
+import { FloatingMenus } from '@coolms/core-angular';
 import { Extension, type Editor } from '@tiptap/core';
 import { Plugin, PluginKey, type EditorState, type Transaction } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
@@ -63,7 +64,17 @@ function readTrigger(state: EditorState): SlashTriggerState {
  */
 class SlashMenuController {
     private readonly overlay: Overlay;
+    private readonly floating: FloatingMenus;
     private overlayRef: OverlayRef | null = null;
+    /** The trigger (slash position + query) closed because another floating menu opened; stays closed until it changes. */
+    private displaced: { from: number; query: string } | null = null;
+
+    /** Closes the popup when another floating menu opens, without moving the focus. */
+    private readonly closeFloating = (): void => {
+        const state = SLASH_KEY.getState(this.editor.view.state);
+        this.displaced = state?.range ? { from: state.range.from, query: state.query } : null;
+        this.close();
+    };
 
     private readonly groupsSig: WritableSignal<ReadonlyArray<SlashCommandGroup>> = signal([]);
     private readonly activeSig: WritableSignal<number> = signal(0);
@@ -75,13 +86,21 @@ class SlashMenuController {
         private readonly config: SlashMenuConfig,
     ) {
         this.overlay = config.injector.get(Overlay);
+        this.floating = config.injector.get(FloatingMenus);
     }
 
     update(view: EditorView): void {
         const state = SLASH_KEY.getState(view.state);
         if (!this.editor.isEditable || !state || !state.active || state.dismissed || !state.range) {
+            this.displaced = null;
             this.close();
             return;
+        }
+        if (this.displaced !== null) {
+            if (this.displaced.from === state.range.from && this.displaced.query === state.query) {
+                return;
+            }
+            this.displaced = null;
         }
         const filtered = filterSlashItems(this.config.items(), state.query);
         if (filtered.length === 0) {
@@ -179,6 +198,8 @@ class SlashMenuController {
             parent: this.config.injector,
         });
         this.overlayRef.attach(new ComponentPortal(SlashMenuComponent, null, childInjector));
+        // One floating menu open in the whole app: opening this one closes the one before it.
+        this.floating.claim(this.closeFloating);
     }
 
     /** Build a position strategy anchored to the caret's screen rectangle. */
@@ -200,6 +221,7 @@ class SlashMenuController {
         if (this.overlayRef) {
             this.overlayRef.dispose();
             this.overlayRef = null;
+            this.floating.release(this.closeFloating);
         }
         this.flat = [];
         this.groupsSig.set([]);

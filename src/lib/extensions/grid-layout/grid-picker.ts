@@ -6,6 +6,7 @@ import {
     ConnectedPosition, Overlay, OverlayConfig, OverlayRef,
 } from '@angular/cdk/overlay';
 import { ComponentPortal, PortalModule } from '@angular/cdk/portal';
+import { FloatingMenus } from '@coolms/core-angular';
 import { take } from 'rxjs';
 
 /** Cap matches the prompt: 12 x 12. Bootstrap grid maxes at col-12; tables
@@ -173,14 +174,18 @@ export async function openGridPicker(
     });
 
     const ref: OverlayRef = overlay.create(config);
+    const floating = parentInjector.get(FloatingMenus);
 
     return new Promise<GridPickerDimensions | null>((resolve) => {
         const detach = (value: GridPickerDimensions | null): void => {
             if (!ref.hasAttached()) return;
             ref.detach();
             ref.dispose();
+            floating.release(closeFloating);
             resolve(value);
         };
+        // Closes as a cancel when another floating menu opens; does not move the focus.
+        const closeFloating = (): void => detach(null);
         ref.backdropClick().pipe(take(1)).subscribe(() => detach(null));
         ref.keydownEvents().subscribe((event) => {
             if (event.key === 'Escape') detach(null);
@@ -195,6 +200,8 @@ export async function openGridPicker(
             parent: parentInjector,
         });
         ref.attach(new ComponentPortal(GridPickerComponent, null, childInjector));
+        // One floating menu open in the whole app: opening this one closes the one before it.
+        floating.claim(closeFloating);
 
         // Move keyboard focus into the popup so Escape works without
         // requiring the user to click first.
