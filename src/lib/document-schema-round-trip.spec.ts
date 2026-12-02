@@ -504,7 +504,7 @@ describe('underline named by a profile', () => {
         fixture.destroy();
     });
 
-    it('shows the content read only: not editable, no toolbar, and a command changes nothing', async () => {
+    it('shows the content read only: not editable, no toolbar, a body that takes no typing', async () => {
         const { fixture, editor } = await mount(false, true);
         const host = fixture.nativeElement as HTMLElement;
 
@@ -527,6 +527,27 @@ describe('underline named by a profile', () => {
         expect(editor.isEditable).toBe(true);
         expect(fixture.componentInstance.content()).toBe(before);
         expect((fixture.nativeElement as HTMLElement).classList).not.toContain('cms-editor--read-only');
+        fixture.destroy();
+    });
+
+    it('read only turning on in the source view goes back to the visual view, read only, and the source text takes nothing', async () => {
+        const { fixture } = await mount(false);
+        const editor = fixture.componentInstance as unknown as { toggleSourceMode(): void; sourceMode(): boolean; onSourceInput(t: string): void };
+        editor.toggleSourceMode();
+        fixture.detectChanges();
+        expect(editor.sourceMode()).withContext('the subject: the source view open').toBeTrue();
+        const before = fixture.componentInstance.content();
+
+        fixture.componentRef.setInput('readOnly', true);
+        fixture.detectChanges();
+        editor.onSourceInput('<p>typed while read only</p>');
+        for (let i = 0; i < 50 && tiptapOf(fixture) === undefined; i++) {
+            await new Promise(resolve => setTimeout(resolve, 0));
+        }
+
+        expect(editor.sourceMode()).toBeFalse();
+        expect(fixture.componentInstance.content()).toBe(before);
+        expect(tiptapOf(fixture)?.isEditable).withContext('mounted again, read only').toBeFalse();
         fixture.destroy();
     });
 });

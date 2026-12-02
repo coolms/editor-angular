@@ -273,6 +273,7 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
             @if (sourceMode()) {
                 <textarea class="cms-editor__source"
                           [value]="content()"
+                          [readOnly]="readOnly()"
                           (input)="onSourceInput($any($event.target).value)"
                           spellcheck="false"></textarea>
             } @else {
@@ -1681,9 +1682,16 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         });
 
         // Read only follows the input on the mounted editor; no update is emitted, so the content is not rewritten.
+        // Turning it on in the source view goes back to the visual one: with the toolbar hidden, nothing else could.
         effect(() => {
-            const editable = !this.readOnly();
-            untracked(() => this.tiptap?.setEditable(editable, false));
+            const readOnly = this.readOnly();
+            untracked(() => {
+                if (readOnly && this.sourceMode()) {
+                    this.toggleSourceMode();
+                    return;
+                }
+                this.tiptap?.setEditable(!readOnly, false);
+            });
         });
 
         // Re-mount whenever profile, manifest contributors, the host-supplied
@@ -2881,6 +2889,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
     }
 
     onSourceInput(text: string): void {
+        if (this.readOnly()) return;
         this.content.set(text);
     }
 
