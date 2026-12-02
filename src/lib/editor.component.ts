@@ -207,7 +207,7 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
     // Paged mode is a HOST class, not a wrapper element: with encapsulation
     // off, one class on the host gates every sheet rule below without adding a
     // box that the split-preview layout would then have to flatten too.
-    host: { '[class.cms-editor--paged]': 'paged()' },
+    host: { '[class.cms-editor--paged]': 'paged()', '[class.cms-editor--read-only]': 'readOnly()' },
     template: `
         <div class="cms-editor">
             <div class="cms-editor__toolbar" role="toolbar" aria-label="Editor toolbar">
@@ -273,6 +273,7 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
             @if (sourceMode()) {
                 <textarea class="cms-editor__source"
                           [value]="content()"
+                          [readOnly]="readOnly()"
                           (input)="onSourceInput($any($event.target).value)"
                           spellcheck="false"></textarea>
             } @else {
@@ -396,6 +397,10 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
             /* The containing block for the settling cover, which now spans the
                toolbar too so it lines up with the host's own loader. */
             position: relative;
+        }
+        /* Read only: the body is shown, and no formatting is offered. */
+        .cms-editor--read-only .cms-editor__toolbar {
+            display: none;
         }
         .cms-editor__toolbar {
             display: flex;
@@ -1519,6 +1524,12 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
      */
     readonly preserveDocumentFormatting = input<boolean>(false);
 
+    /**
+     * Show the content without letting it change: for a person who may read it and not write it. The toolbar is
+     * hidden and nothing typed, pasted or dropped reaches the content. Switching it does not re-mount.
+     */
+    readonly readOnly = input<boolean>(false);
+
     @ViewChild('editorMount') private editorMountRef?: ElementRef<HTMLElement>;
 
     private readonly host         = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -1668,6 +1679,19 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                 this.familiesRequested = true;
                 untracked(() => this.requestOfferedFamilies());
             }
+        });
+
+        // Read only follows the input on the mounted editor; no update is emitted, so the content is not rewritten.
+        // Turning it on in the source view goes back to the visual one: with the toolbar hidden, nothing else could.
+        effect(() => {
+            const readOnly = this.readOnly();
+            untracked(() => {
+                if (readOnly && this.sourceMode()) {
+                    this.toggleSourceMode();
+                    return;
+                }
+                this.tiptap?.setEditable(!readOnly, false);
+            });
         });
 
         // Re-mount whenever profile, manifest contributors, the host-supplied
@@ -2865,6 +2889,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
     }
 
     onSourceInput(text: string): void {
+        if (this.readOnly()) return;
         this.content.set(text);
     }
 
@@ -2982,6 +3007,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             // never replaced by an always-on default of the same name.
             extensions: uniqueByName([...tiptapUnits, ...uxUnits]),
             content:    initialContent,
+            editable:   !untracked(() => this.readOnly()),
             onUpdate:   ({ editor }: { editor: Editor }) => {
                 const html = editor.getHTML();
                 const stored = adapter ? adapter.toStorage(html) : html;
