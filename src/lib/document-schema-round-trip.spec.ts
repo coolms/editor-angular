@@ -428,10 +428,11 @@ describe('underline named by a profile', () => {
     const tiptapOf = (fixture: ComponentFixture<CoolmsEditorComponent>): Editor | undefined =>
         (fixture.componentInstance as unknown as { tiptap: Editor | undefined }).tiptap;
 
-    async function mount(preserve: boolean): Promise<{ fixture: ComponentFixture<CoolmsEditorComponent>; editor: Editor }> {
+    async function mount(preserve: boolean, readOnly = false): Promise<{ fixture: ComponentFixture<CoolmsEditorComponent>; editor: Editor }> {
         const fixture = TestBed.createComponent(CoolmsEditorComponent);
         fixture.componentRef.setInput('profile', 'mail');
         fixture.componentRef.setInput('preserveDocumentFormatting', preserve);
+        fixture.componentRef.setInput('readOnly', readOnly);
         fixture.componentInstance.content.set('<p>Hello</p>');
         fixture.detectChanges();
         await fixture.whenStable();
@@ -500,6 +501,32 @@ describe('underline named by a profile', () => {
 
         expect(handled).withContext('a key handler took it').toBeTrue();
         expect(editor.getHTML()).toContain('<u>Hello</u>');
+        fixture.destroy();
+    });
+
+    it('shows the content read only: not editable, no toolbar, and a command changes nothing', async () => {
+        const { fixture, editor } = await mount(false, true);
+        const host = fixture.nativeElement as HTMLElement;
+
+        expect(editor.isEditable).toBe(false);
+        expect(host.classList).toContain('cms-editor--read-only');
+        expect(getComputedStyle(host.querySelector('.cms-editor__toolbar')!).display).toBe('none');
+        expect(host.querySelector('[contenteditable]')?.getAttribute('contenteditable')).toBe('false');
+        fixture.destroy();
+    });
+
+    it('becomes editable when read only is lifted, without re-mounting or rewriting the content', async () => {
+        const { fixture, editor } = await mount(false, true);
+        const before = fixture.componentInstance.content();
+
+        fixture.componentRef.setInput('readOnly', false);
+        fixture.detectChanges();
+        await fixture.whenStable();
+
+        expect(tiptapOf(fixture)).withContext('the same editor').toBe(editor);
+        expect(editor.isEditable).toBe(true);
+        expect(fixture.componentInstance.content()).toBe(before);
+        expect((fixture.nativeElement as HTMLElement).classList).not.toContain('cms-editor--read-only');
         fixture.destroy();
     });
 });
