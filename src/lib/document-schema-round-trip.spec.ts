@@ -444,6 +444,25 @@ describe('underline named by a profile', () => {
         return { fixture, editor: editor! };
     }
 
+    it('a kept fragment loaded into the document editor keeps its id, on screen and in the HTML it writes back', async () => {
+        const fixture = TestBed.createComponent(CoolmsEditorComponent);
+        fixture.componentRef.setInput('profile', 'mail');
+        fixture.componentRef.setInput('preserveDocumentFormatting', true);
+        fixture.componentInstance.content.set('<p>Hi</p><div data-kept-fragment="k1" data-kind="chart" data-label="Chart: Sales" data-removable></div>');
+        fixture.detectChanges();
+        await fixture.whenStable();
+        for (let i = 0; i < 50 && tiptapOf(fixture) === undefined; i++) {
+            await new Promise(resolve => setTimeout(resolve, 0));
+        }
+        const editor = tiptapOf(fixture)!;
+        expect(editor.getHTML()).toContain('data-kept-fragment="k1"');
+        expect((fixture.nativeElement as HTMLElement).querySelector('.cms-kept[data-kept-fragment="k1"]')).not.toBeNull();
+        editor.commands.insertContentAt(1, 'Oh, ');
+        await fixture.whenStable();
+        expect(fixture.componentInstance.content()).toContain('data-kept-fragment="k1"');
+        expect(fixture.componentInstance.content()).toContain('data-label="Chart: Sales"');
+    });
+
     const underlines = (editor: Editor): number =>
         editor.extensionManager.extensions.filter(unit => unit.name === 'underline').length;
 
