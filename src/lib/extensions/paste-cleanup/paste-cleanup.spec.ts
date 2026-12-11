@@ -53,7 +53,7 @@ describe('cleanPastedHtml', () => {
         expect(out).not.toContain('class=');
         expect(out).not.toContain('o:p');
         // The &nbsp;-only filler paragraph is gone.
-        expect(out.match(/<p>/g) ?? []).toHaveSize(1);
+        expect(out.match(/<p>/g) ?? []).toHaveLength(1);
     });
 
     it('converts Google-Docs style-encoded emphasis to semantic tags', () => {

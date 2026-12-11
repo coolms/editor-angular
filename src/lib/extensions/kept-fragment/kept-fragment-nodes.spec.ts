@@ -73,9 +73,9 @@ describe('Kept fragments -- locked, never lost', () => {
         host.addEventListener(KEPT_REMOVE_EVENT, e => asked.push((e as CustomEvent<KeptRemoveRequest>).detail));
         host.querySelector<HTMLButtonElement>('.cms-kept__remove')!.click();
         expect(asked).toEqual([{ id: 'f1', label: 'Chart: Sales' }]);
-        expect(keptIdsOf(editor.state.doc)).withContext('nothing removed until the host says so').toEqual(['f1', 'f2']);
+        expect(keptIdsOf(editor.state.doc), 'nothing removed until the host says so').toEqual(['f1', 'f2']);
 
-        expect(editor.commands.removeKeptFragment('f1')).toBeTrue();
+        expect(editor.commands.removeKeptFragment('f1')).toBe(true);
         expect(keptIdsOf(editor.state.doc)).toEqual(['f2']);
         editor.commands.undo();
         expect(keptIdsOf(editor.state.doc)).toEqual(['f1', 'f2']);
@@ -90,7 +90,7 @@ describe('Kept fragments -- locked, never lost', () => {
         });
         expect(keptIdsOf(other.state.doc)).toEqual(['g9']);
         other.commands.insertContentAt(1, '<div data-kept-fragment="f1" data-kind="chart" data-label="Chart"></div>');
-        expect(keptIdsOf(other.state.doc)).withContext('f1 belongs to another document').toEqual(['g9']);
+        expect(keptIdsOf(other.state.doc), 'f1 belongs to another document').toEqual(['g9']);
         other.destroy();
     });
 

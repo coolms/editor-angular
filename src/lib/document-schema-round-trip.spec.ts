@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { Editor, type Extension, type Mark, type Node } from '@tiptap/core';
 import Blockquote from '@tiptap/extension-blockquote';
@@ -192,7 +193,7 @@ describe('the document vocabulary through the editor schema', () => {
     it('keeps each callout type distinct', () => {
         for (const type of ['note', 'warning', 'tip']) {
             const out = roundTrip(`<div class="callout callout-${type}" data-callout="${type}"><p>x</p></div>`);
-            expect(out).withContext(`the ${type} callout`).toContain(`data-callout="${type}"`);
+            expect(out, `the ${type} callout`).toContain(`data-callout="${type}"`);
         }
     });
 
@@ -401,7 +402,7 @@ describe('underline named by a profile', () => {
 
     beforeEach(() => {
         warnings = [];
-        spyOn(console, 'warn').and.callFake((...args: unknown[]) => {
+        vi.spyOn(console, 'warn').mockImplementation((...args: unknown[]) => {
             warnings.push(args.map(String).join(' '));
         });
         originalResizeObserver = window.ResizeObserver;
@@ -439,7 +440,7 @@ describe('underline named by a profile', () => {
             await new Promise(resolve => setTimeout(resolve, 0));
         }
         const editor = tiptapOf(fixture);
-        expect(editor).withContext('the subject: a mounted editor').toBeDefined();
+        expect(editor, 'the subject: a mounted editor').toBeDefined();
 
         return { fixture, editor: editor! };
     }
@@ -472,21 +473,21 @@ describe('underline named by a profile', () => {
         const units = TestBed.inject(EditorExtensionRegistry).resolve(['underline']);
 
         expect(units.map(unit => unit.name)).toEqual(['underline']);
-        expect(warnings).withContext('no unknown-name warning').toEqual([]);
+        expect(warnings, 'no unknown-name warning').toEqual([]);
     });
 
     it('loads once when the document switch loads it too', async () => {
         const { fixture, editor } = await mount(true);
 
         expect(underlines(editor)).toBe(1);
-        expect(duplicateWarnings()).withContext('TipTap saw one unit per name').toEqual([]);
+        expect(duplicateWarnings(), 'TipTap saw one unit per name').toEqual([]);
         fixture.destroy();
     });
 
     it('keeps the profile\'s unit, not the always-on one of the same name', async () => {
         const registry = TestBed.inject(EditorExtensionRegistry);
         const resolve = registry.resolve.bind(registry);
-        spyOn(registry, 'resolve').and.callFake((names: ReadonlyArray<string>): ReadonlyArray<Unit> =>
+        vi.spyOn(registry, 'resolve').mockImplementation((names: ReadonlyArray<string>): ReadonlyArray<Unit> =>
             resolve(names).map(unit => unit.name === 'underline'
                 ? (unit as Mark).configure({ HTMLAttributes: { 'data-from': 'profile' } })
                 : unit));
@@ -501,7 +502,7 @@ describe('underline named by a profile', () => {
 
     it('underlines on the toolbar action, with no document switch', async () => {
         const { fixture, editor } = await mount(false);
-        expect(editor.getHTML()).withContext('before').not.toContain('<u>');
+        expect(editor.getHTML(), 'before').not.toContain('<u>');
         editor.commands.setTextSelection({ from: 1, to: 6 });
 
         fixture.componentInstance.dispatch(UNDERLINE);
@@ -517,7 +518,7 @@ describe('underline named by a profile', () => {
         const event = new KeyboardEvent('keydown', { key: 'u', code: 'KeyU', ctrlKey: true });
         const handled = editor.view.someProp('handleKeyDown', handler => handler(editor.view, event));
 
-        expect(handled).withContext('a key handler took it').toBeTrue();
+        expect(handled, 'a key handler took it').toBe(true);
         expect(editor.getHTML()).toContain('<u>Hello</u>');
         fixture.destroy();
     });
