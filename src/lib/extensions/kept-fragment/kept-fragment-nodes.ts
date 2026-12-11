@@ -116,7 +116,7 @@ export const KeptFragmentNode = Node.create({
         return ['div', mergeAttributes(HTMLAttributes)];
     },
     addNodeView() {
-        return chipView(false) as never;
+        return chipView(false);
     },
 });
 
@@ -134,7 +134,7 @@ export const KeptFragmentInlineNode = Node.create({
         return ['span', mergeAttributes(HTMLAttributes)];
     },
     addNodeView() {
-        return chipView(true) as never;
+        return chipView(true);
     },
 });
 
