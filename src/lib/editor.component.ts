@@ -1,7 +1,7 @@
 import {
     AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, Injector,
     OnDestroy, ViewChild, ViewEncapsulation, computed, effect, inject, input,
-    model, signal, untracked,
+    model, output, signal, untracked,
 } from '@angular/core';
 import { Editor } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
@@ -10,6 +10,7 @@ import {
     EditorActionContext, EditorProfileManifest, EditorToolbarNodeManifest,
 } from './editor.types';
 import { FORM_FIELD_EDIT_EVENT, FormFieldEditEventDetail } from './extensions/form-field/form-field-node-view';
+import { KEPT_REMOVE_EVENT, KeptFragmentGuard, KeptFragmentInlineNode, KeptFragmentNode, type KeptRemoveRequest } from './extensions/kept-fragment/kept-fragment-nodes';
 import { createDragHandle } from './extensions/drag-handle/drag-handle-extension';
 import Underline from '@tiptap/extension-underline';
 
@@ -848,6 +849,38 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
          * mount and the ProseMirror surface. A two-class paged override loses
          * to it, which is why the dashed rule stayed on the paper. Match the
          * depth rather than reach for !important. */
+        /* A kept fragment: what the editor cannot edit, as a locked chip naming it (no backticks in here). */
+        .cms-editor__mount .ProseMirror .cms-kept {
+            display: flex;
+            align-items: center;
+            gap: 6px;
+            margin: 4px 0;
+            padding: 4px 8px;
+            border: 1px dashed var(--cms-border);
+            border-radius: var(--cms-radius);
+            background: var(--cms-surface-muted);
+            color: var(--cms-text-secondary);
+            font-size: .8125rem;
+            user-select: none;
+        }
+        .cms-editor__mount .ProseMirror .cms-kept.cms-kept--inline {
+            display: inline-flex;
+            margin: 0 2px;
+            padding: 0 6px;
+            vertical-align: baseline;
+        }
+        .cms-editor__mount .ProseMirror .cms-kept.ProseMirror-selectednode {
+            outline: 2px solid var(--cms-accent);
+            outline-offset: 1px;
+        }
+        .cms-editor__mount .ProseMirror .cms-kept__remove {
+            margin-left: auto;
+            border: 0;
+            background: transparent;
+            color: inherit;
+            cursor: pointer;
+            line-height: 1;
+        }
         .cms-editor--paged .cms-editor__mount .ProseMirror .cms-page-break {
             /* Zero height. The engine treats an explicit break as
              * an instruction about the block that follows, not as content, so
@@ -1518,6 +1551,11 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
      * these belong and where they are switched on.
      */
     readonly preserveDocumentFormatting = input<boolean>(false);
+    /**
+     * A kept fragment's Remove was pressed: the host asks the person, and on yes calls `removeKeptFragment(id)`.
+     * Nothing is removed until then.
+     */
+    readonly keptRemoveRequested = output<KeptRemoveRequest>();
 
     @ViewChild('editorMount') private editorMountRef?: ElementRef<HTMLElement>;
 
@@ -1567,6 +1605,12 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
 
     /** Listener bound on mount so we can detach on unmount / re-mount. */
     private formFieldEditListener: ((event: Event) => void) | undefined;
+    private keptRemoveListener: ((event: Event) => void) | undefined;
+
+    /** Removes a kept fragment, after the host asked the person: the one way one leaves the document. */
+    removeKeptFragment(id: string): boolean {
+        return this.tiptap?.commands.removeKeptFragment(id) ?? false;
+    }
 
     /**
      * Resolved profile slice for the active `profile` input. Returns null
@@ -2957,6 +3001,8 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                 ? [
                     Underline, DocumentImageNode, FootnoteReferenceNode,
                     SectionBreakNode, CmsTextAlignExtension,
+                    // What the editor cannot edit, kept as it came: a locked chip, never lost (Dmitry, 2026-12-11).
+                    KeptFragmentNode, KeptFragmentInlineNode, KeptFragmentGuard,
                 ]
                 : []),
         ];
@@ -3032,6 +3078,14 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             void this.actions.dispatch('formField.upsert', { attrs: ce.detail.attrs }, ctx);
         };
         host.addEventListener(FORM_FIELD_EDIT_EVENT, this.formFieldEditListener);
+
+        if (this.keptRemoveListener) {
+            host.removeEventListener(KEPT_REMOVE_EVENT, this.keptRemoveListener);
+        }
+        this.keptRemoveListener = (event: Event) => {
+            this.keptRemoveRequested.emit((event as CustomEvent<KeptRemoveRequest>).detail);
+        };
+        host.addEventListener(KEPT_REMOVE_EVENT, this.keptRemoveListener);
     }
 }
 
