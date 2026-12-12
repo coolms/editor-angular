@@ -3,7 +3,7 @@ import { Node, mergeAttributes } from '@tiptap/core';
 
 /*
  * The section-break markup -- the attribute, what a joined document puts between two sections, and the pattern it
- * splits on -- is @coolms/ddoc's (2026-10-07): one copy for every client of the `.ddoc` format, tested where it is
+ * splits on -- is @coolms/ddoc's: one copy for every client of the `.ddoc` format, tested where it is
  * published. Re-exported, so an import from @coolms/editor-angular keeps working.
  */
 export { SECTION_BREAK_ATTRIBUTE, SECTION_BREAK_HTML, SECTION_BREAK_PATTERN };
