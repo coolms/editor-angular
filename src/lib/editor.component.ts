@@ -3001,7 +3001,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                 ? [
                     Underline, DocumentImageNode, FootnoteReferenceNode,
                     SectionBreakNode, CmsTextAlignExtension,
-                    // What the editor cannot edit, kept as it came: a locked chip, never lost (Dmitry, 2026-12-11).
+                    // What the editor cannot edit, kept as it came: a locked chip, never lost.
                     KeptFragmentNode, KeptFragmentInlineNode, KeptFragmentGuard,
                 ]
                 : []),
