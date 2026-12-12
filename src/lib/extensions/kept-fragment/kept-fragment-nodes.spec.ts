@@ -6,7 +6,7 @@ import Text from '@tiptap/extension-text';
 import { KEPT_REMOVE_EVENT, KeptFragmentGuard, KeptFragmentInlineNode, KeptFragmentNode, keptIdsOf, type KeptRemoveRequest } from './kept-fragment-nodes';
 
 /**
- * What the editor does not understand is kept as a locked chip (Dmitry, 2026-12-11). The server keeps the fragment and
+ * What the editor does not understand is kept as a locked chip. The server keeps the fragment and
  * refuses an id it does not know or one used twice; so no edit may lose, copy or invent one, and one leaves only by
  * `removeKeptFragment`, after the person was asked.
  */

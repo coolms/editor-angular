@@ -3,8 +3,7 @@ import { Plugin, PluginKey } from '@tiptap/pm/state';
 import type { Node as PmNode } from '@tiptap/pm/model';
 
 /**
- * What the editor does not understand in a .docx, kept as it came (Dmitry, 2026-12-11: "keep what the editor does not
- * understand"): a locked chip naming what it is. The server holds the fragment itself; the editor holds only its id,
+ * What the editor does not understand in a .docx, kept as it came: a locked chip naming what it is. The server holds the fragment itself; the editor holds only its id,
  * kind and label, and gives the id back where the chip stands when the document is saved.
  *
  * In the HTML the server writes and reads:
