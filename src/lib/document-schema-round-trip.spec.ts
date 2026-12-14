@@ -543,7 +543,7 @@ describe('underline named by a profile', () => {
         fixture.detectChanges();
         await fixture.whenStable();
 
-        expect(tiptapOf(fixture)).withContext('the same editor').toBe(editor);
+        expect(tiptapOf(fixture), 'the same editor').toBe(editor);
         expect(editor.isEditable).toBe(true);
         expect(fixture.componentInstance.content()).toBe(before);
         expect((fixture.nativeElement as HTMLElement).classList).not.toContain('cms-editor--read-only');
@@ -555,7 +555,7 @@ describe('underline named by a profile', () => {
         const editor = fixture.componentInstance as unknown as { toggleSourceMode(): void; sourceMode(): boolean; onSourceInput(t: string): void };
         editor.toggleSourceMode();
         fixture.detectChanges();
-        expect(editor.sourceMode()).withContext('the subject: the source view open').toBeTrue();
+        expect(editor.sourceMode(), 'the subject: the source view open').toBe(true);
         const before = fixture.componentInstance.content();
 
         fixture.componentRef.setInput('readOnly', true);
@@ -565,9 +565,9 @@ describe('underline named by a profile', () => {
             await new Promise(resolve => setTimeout(resolve, 0));
         }
 
-        expect(editor.sourceMode()).toBeFalse();
+        expect(editor.sourceMode()).toBe(false);
         expect(fixture.componentInstance.content()).toBe(before);
-        expect(tiptapOf(fixture)?.isEditable).withContext('mounted again, read only').toBeFalse();
+        expect(tiptapOf(fixture)?.isEditable, 'mounted again, read only').toBe(false);
         fixture.destroy();
     });
 });
