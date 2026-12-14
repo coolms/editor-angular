@@ -11,6 +11,21 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+## 2.0.0-alpha.5 (2026-12-11)
+
+Requires `@coolms/core-angular` 2.0.0-alpha.9 or later (the first release with FloatingMenus).
+
+### Added
+
+- Kept fragments: what the editor cannot edit in a document stays, as a locked chip naming what it is. It reads and
+  writes `<div data-kept-fragment="ID" data-kind="KIND" data-label="LABEL">` (a block) and `<span ...>` (inline), with
+  `data-removable` where it may be removed. No edit loses one, copies one, or brings in an id the document did not open
+  with; one leaves only by `removeKeptFragment(id)`, which the host calls after asking the person. The chip's Remove
+  raises `keptRemoveRequested` for that. On wherever `preserveDocumentFormatting` is.
+- The grid picker, the slash menu and the table controls open in FloatingMenus.
+
+### Changed
+
 - A profile can name `underline`: the registry resolves it to the underline mark, so a toolbar button for it (and Ctrl+U) works in any editor, not only one editing a document.
 - The editor loads one unit per extension name. When a profile's unit and an always-on one share a name (`underline` or `cmsTextAlign` on a document surface), the profile's is kept and the other is not loaded; before, both loaded and TipTap warned about a duplicate name.
 - Pasted plain text keeps its structure: a single line break stays a line break, and a blank line starts a new paragraph (before, every line became its own paragraph and blank lines were lost). Inside a code block the text goes in as it is.

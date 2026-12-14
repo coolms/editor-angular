@@ -43,3 +43,4 @@ export {
     useDocumentFontTransport, refreshDocumentFonts,
 } from './lib/pagination/document-fonts';
 export type { DocumentFontTransport } from './lib/pagination/document-fonts';
+export * from './lib/extensions/kept-fragment/kept-fragment-nodes';

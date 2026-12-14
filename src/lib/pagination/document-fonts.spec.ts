@@ -73,7 +73,7 @@ describe('document fonts', () => {
             // so the ENGINE measures the base face while CSS paints the
             // author's own copy. An offered name must never be in that state.
             for (const name of offeredFontFamilies(MANIFEST)) {
-                expect(familyOf(MANIFEST, name)).withContext(name).not.toBeNull();
+                expect(familyOf(MANIFEST, name), name).not.toBeNull();
             }
         });
 
@@ -85,7 +85,7 @@ describe('document fonts', () => {
                 const family = familyOf(MANIFEST, name)!;
                 const entry = MANIFEST.families[family]!;
 
-                expect(paintedAs(family, entry)).withContext(name).toContain(name);
+                expect(paintedAs(family, entry), name).toContain(name);
             }
         });
     });
@@ -147,7 +147,7 @@ describe('document fonts', () => {
             const manifest = await loadFontManifest();
 
             expect(Object.keys(manifest.families)).toContain('Brandish Display');
-            expect(fetched).withContext('the asset was not touched').toEqual([]);
+            expect(fetched, 'the asset was not touched').toEqual([]);
         });
 
         it('falls back to the shipped asset when the registry cannot be reached', async () => {
@@ -163,7 +163,7 @@ describe('document fonts', () => {
             const manifest = await loadFontManifest();
 
             expect(Object.keys(manifest.families)).toEqual(Object.keys(MANIFEST.families));
-            expect(fetched.length).withContext('the asset answered instead').toBe(1);
+            expect(fetched.length, 'the asset answered instead').toBe(1);
         });
 
         it('forgets a registry it read before the transport arrived', async () => {
@@ -188,7 +188,7 @@ describe('document fonts', () => {
             // tall against Caladea's 18.70, and the same sentence set 7.4%
             // wider -- two fonts in one document.
             const entry = MANIFEST.families['Caladea'];
-            expect(entry).withContext('the manifest under test').toBeDefined();
+            expect(entry, 'the manifest under test').toBeDefined();
 
             expect(paintedAs('Caladea', entry!)).toContain('Cambria');
         });
@@ -292,28 +292,28 @@ describe('document fonts', () => {
         it('is never a mount that offers no font', async () => {
             const fixture = await mount(null);
 
-            expect(fixture.componentInstance.offersFonts()).withContext('the subject: no font select').toBeFalse();
-            expect(asked).withContext('the registry').toEqual([]);
-            expect(fetched.filter(url => url.includes('font'))).withContext('nor the shipped list').toEqual([]);
+            expect(fixture.componentInstance.offersFonts(), 'the subject: no font select').toBe(false);
+            expect(asked, 'the registry').toEqual([]);
+            expect(fetched.filter(url => url.includes('font')), 'nor the shipped list').toEqual([]);
             fixture.destroy();
         });
 
         it('is the paged editor, once -- the same instrument, seeing the request', async () => {
             const fixture = await mount(PAPER);
 
-            expect(fixture.componentInstance.offersFonts()).withContext('the subject: a font select').toBeTrue();
+            expect(fixture.componentInstance.offersFonts(), 'the subject: a font select').toBe(true);
             expect(asked).toEqual([REGISTRY]);
             fixture.destroy();
         });
 
         it('is the editor whose paper arrives after the first render, when it arrives', async () => {
             const fixture = await mount(null);
-            expect(asked).withContext('before the paper').toEqual([]);
+            expect(asked, 'before the paper').toEqual([]);
 
             fixture.componentRef.setInput('pageGeometry', PAPER);
             await settle(fixture);
 
-            expect(asked).withContext('after it').toEqual([REGISTRY]);
+            expect(asked, 'after it').toEqual([REGISTRY]);
             fixture.destroy();
         });
     });
