@@ -11,6 +11,8 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+## 2.0.0-alpha.6 (2026-12-14)
+
 - **Read only** (`readOnly`, default false): the editor shows its content and takes nothing typed, pasted or
   dropped; the toolbar is hidden. Switching it does not re-mount or rewrite the content, so a host moves between
   reading and editing in place; turning it on in the source view goes back to the visual view.
