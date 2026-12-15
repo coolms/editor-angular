@@ -36,6 +36,8 @@ export interface TextStyleAttributes {
     color: string | null;
     /** Highlight behind the text, `#RRGGBB`. Null means NO fill, not white. */
     background: string | null;
+    /** A character style's resolved values, as the server declared them (`data-inherited`); kept, never set here. */
+    inherited?: string | null;
 }
 
 declare module '@tiptap/core' {
@@ -110,7 +112,8 @@ export const CoolmsTextStyle = Mark.create({
                 // and not otherwise styled lost its highlight on load and saved
                 // without it. Every property this mark can write, it must also
                 // recognise.
-                return (s.fontFamily || s.fontSize || s.color || s.backgroundColor) ? {} : false;
+                // A character-styled run with nothing of its own still carries what its style resolves to.
+                return (s.fontFamily || s.fontSize || s.color || s.backgroundColor || el.hasAttribute('data-inherited')) ? {} : false;
             },
         }];
     },
@@ -143,16 +146,24 @@ export const CoolmsTextStyle = Mark.create({
                 const current = editor.getAttributes(this.name) as Partial<TextStyleAttributes>;
                 const next = { ...current, ...attrs };
 
+                // A run of a character style keeps the mark that says so, with nothing of its own set.
                 const empty = null === next.fontFamily
                     && null === next.fontSize
                     && null === next.color
-                    && null === next.background;
+                    && null === next.background
+                    && !next.inherited;
 
                 return empty
                     ? chain().unsetMark(this.name).run()
                     : chain().setMark(this.name, next).run();
             },
-            unsetCoolmsTextStyle: () => ({ chain }) => chain().unsetMark(this.name).run(),
+            // Clears what the run set itself; a character style's inherited values stay.
+            unsetCoolmsTextStyle: () => ({ chain, editor }) => {
+                const inherited = (editor.getAttributes(this.name) as Partial<TextStyleAttributes>).inherited;
+                return inherited
+                    ? chain().setMark(this.name, { fontFamily: null, fontSize: null, color: null, background: null, inherited }).run()
+                    : chain().unsetMark(this.name).run();
+            },
         };
     },
 });
