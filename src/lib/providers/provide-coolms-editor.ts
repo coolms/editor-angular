@@ -173,13 +173,13 @@ export function provideCoolmsEditor(): Provider[] {
                 extensions.register('tableRow',    () => CmsTableRow);
                 extensions.register('tableHeader', () => CmsTableHeader);
                 extensions.register('tableCell',   () => CmsTableCell);
-                // In-table editing UX: a bubble menu (add/remove row+col,
-                // merge/split, toggle header, column alignment, delete table)
-                // shown via a CDK overlay whenever the caret is inside a table.
-                // Declared by the `block:table` contributor's `extensions:` so
-                // it loads exactly when tables are enabled. Needs the Angular
-                // injector to reach CDK Overlay from the ProseMirror plugin.
-                extensions.register('tableControls', () => createTableControls(injector));
+                // In-table editing: the table tools (add/remove row+col,
+                // merge/split, toggle header, column alignment, delete table),
+                // drawn by the editor as a row under its toolbar whenever the
+                // caret is inside a table. Declared by the `block:table`
+                // contributor's `extensions:` so it loads exactly when tables
+                // are enabled.
+                extensions.register('tableControls', () => createTableControls());
                 // Callout / admonition block (note - warning - tip) -- one node,
                 // three `callout:*` toolbar buttons insert each kind. The
                 // NodeView renders a localized, iconed title + an in-place type
