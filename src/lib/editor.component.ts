@@ -17,6 +17,7 @@ import { createDragHandle } from './extensions/drag-handle/drag-handle-extension
 import Underline from '@tiptap/extension-underline';
 
 import { CoolmsTextStyle, TextStyleAttributes } from './text-style-mark';
+import { InheritedRunValuesExtension, parseInherited, type InheritedRunValues } from './inherited-run-values';
 import { DocumentImageNode } from './extensions/image/document-image-node';
 import { FootnoteReferenceNode } from './extensions/footnote/footnote-reference-node';
 import { SectionBreakNode } from './extensions/page-break/section-break-node';
@@ -235,19 +236,25 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
                     <div class="cms-editor__toolbar-group" role="group" aria-label="Font">
                         <select class="cms-editor__font"
                                 aria-label="Font family"
+                                [class.cms-editor__inherited]="fontFamilyInherited()"
                                 (change)="setFontFamily($any($event.target).value)">
                             <option value="" [selected]="!fontFamily()">Default</option>
+                            @if (fontFamily() && !fontFamilies().includes(fontFamily())) {
+                                <option [value]="fontFamily()" selected>{{ fontFamily() }}</option>
+                            }
                             @for (family of fontFamilies(); track family) {
                                 <option [value]="family" [selected]="fontFamily() === family">{{ family }}</option>
                             }
                         </select>
                         <input class="cms-editor__fontsize"
+                               [class.cms-editor__inherited]="fontSizeInherited()"
                                type="number" min="1" max="409" step="0.5"
                                placeholder="pt"
                                aria-label="Font size in points"
                                [value]="fontSize()"
                                (change)="setFontSize($any($event.target).value)" />
                         <input class="cms-editor__fontcolor"
+                               [class.cms-editor__inherited]="fontColorInherited()"
                                type="color"
                                title="Text colour"
                                aria-label="Text colour"
@@ -493,6 +500,8 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
             border-radius: var(--cms-radius-sm);
         }
         .cms-editor__fontsize { width: 3.75rem; }
+        /* A value the run inherits rather than sets: shown, lighter. */
+        .cms-editor__inherited { color: var(--cms-text-muted); }
         /* Stripped back to the swatch: a colour input paints its own chrome in
            every browser and would tower over the 28px buttons beside it. */
         .cms-editor__fontcolor {
@@ -811,6 +820,20 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
          * pseudo-element states an ABSOLUTE size for exactly that reason: an
          * em of a zeroed font size is zero.
          * NO BACKTICKS IN HERE: this is a JS template literal. */
+        /* What a paragraph, heading or character-styled run inherits, as the
+           server resolved it; a run's own inline style on the element wins. */
+        .cms-editor__mount .ProseMirror [data-inherited] {
+            font-family: var(--cms-inherited-font-family);
+            font-size: var(--cms-inherited-font-size);
+            color: var(--cms-inherited-color);
+            font-weight: var(--cms-inherited-font-weight);
+            font-style: var(--cms-inherited-font-style);
+        }
+        /* A block Word resolves as not bold or not italic shows so, a heading included. */
+        .cms-editor__mount .ProseMirror :is(p, h1, h2, h3, h4, h5, h6)[data-inherited] {
+            font-weight: var(--cms-inherited-font-weight, 400);
+            font-style: var(--cms-inherited-font-style, normal);
+        }
         .cms-editor__mount .ProseMirror { counter-reset: cms-footnote; }
         .cms-editor__mount .ProseMirror sup[data-footnote] {
             counter-increment: cms-footnote;
@@ -2856,18 +2879,48 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         return (this.tiptap?.getAttributes('coolmsTextStyle') ?? {}) as Partial<TextStyleAttributes>;
     }
 
-    protected fontFamily(): string {
-        return this.textStyleAttrs().fontFamily ?? '';
+    /**
+     * What the caret's run inherits: its character style's resolved values when it has one, else its paragraph's or
+     * heading's. Null where the server declared nothing.
+     */
+    private inheritedAtCaret(): InheritedRunValues | null {
+        const own = parseInherited(this.textStyleAttrs().inherited);
+        if (own !== null || !this.tiptap) return own;
+        const { $from } = this.tiptap.state.selection;
+        for (let depth = $from.depth; depth > 0; depth--) {
+            const raw = ($from.node(depth).attrs as { inherited?: string | null }).inherited;
+            if (raw) return parseInherited(raw);
+        }
+        return null;
     }
 
+    /** The run's own family, else the one it inherits (shown lighter). */
+    protected fontFamily(): string {
+        return this.textStyleAttrs().fontFamily ?? this.inheritedAtCaret()?.fontFamily ?? '';
+    }
+
+    protected fontFamilyInherited(): boolean {
+        return !this.textStyleAttrs().fontFamily && !!this.inheritedAtCaret()?.fontFamily;
+    }
+
+    /** The run's own size, else the one it inherits (shown lighter). */
     protected fontSize(): string {
-        const size = this.textStyleAttrs().fontSize;
+        const size = this.textStyleAttrs().fontSize ?? this.inheritedAtCaret()?.fontSize;
 
         return null === size || undefined === size ? '' : String(size);
     }
 
+    protected fontSizeInherited(): boolean {
+        return !this.textStyleAttrs().fontSize && this.inheritedAtCaret()?.fontSize != null;
+    }
+
+    /** The run's own colour, else the one it inherits (shown lighter). */
     protected fontColor(): string {
-        return this.textStyleAttrs().color ?? '';
+        return this.textStyleAttrs().color ?? this.inheritedAtCaret()?.color ?? '';
+    }
+
+    protected fontColorInherited(): boolean {
+        return !this.textStyleAttrs().color && !!this.inheritedAtCaret()?.color;
     }
 
     protected setFontFamily(value: string): void {
@@ -3075,6 +3128,8 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                 ? [
                     Underline, DocumentImageNode, FootnoteReferenceNode,
                     SectionBreakNode, CmsTextAlignExtension,
+                    // What a run shows where it sets nothing, as the server resolved it.
+                    InheritedRunValuesExtension,
                     // What the editor cannot edit, kept as it came: a locked chip, never lost.
                     KeptFragmentNode, KeptFragmentInlineNode, KeptFragmentGuard,
                 ]
