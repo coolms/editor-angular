@@ -10,7 +10,7 @@ import {
     type TableMenuButton,
 } from './table-commands';
 
-/** Data handed to the bubble menu when {@link TableBubbleMenuController} mounts it. */
+/** Data handed to the table tools when the editor draws them. */
 export interface TableBubbleMenuData {
     readonly editor: Editor;
 }
@@ -18,8 +18,8 @@ export interface TableBubbleMenuData {
 export const TABLE_BUBBLE_MENU_DATA = new InjectionToken<TableBubbleMenuData>('TABLE_BUBBLE_MENU_DATA');
 
 /**
- * Floating toolbar shown while the caret is inside a table. Rendered into a CDK
- * overlay by {@link TableBubbleMenuController}, anchored above the table.
+ * The table tools, drawn by the editor as a row under its toolbar while the
+ * caret is inside a table.
  *
  * `mousedown.preventDefault()` on the bar keeps focus + the ProseMirror
  * selection in the editor when a button is pressed -- essential so commands that
@@ -77,11 +77,8 @@ export const TABLE_BUBBLE_MENU_DATA = new InjectionToken<TableBubbleMenuData>('T
             display: flex;
             align-items: center;
             gap: 2px;
-            padding: 4px;
-            background: var(--cms-surface);
-            border: 1px solid var(--cms-border);
-            border-radius: var(--cms-radius-md, 8px);
-            box-shadow: var(--cms-shadow-lg, 0 8px 24px rgba(0,0,0,.12));
+            flex-wrap: wrap;
+            padding: 2px 4px;
             user-select: none;
         }
         .tbm__group {
@@ -143,7 +140,7 @@ export class TableBubbleMenuComponent {
      * expects it to clip needs to know it will not.
      */
     protected readonly HEIGHT_HINT =
-        'Minimum row height in points — the row still grows for content that needs more. Empty fits the content.';
+        'Minimum row height in points. The row still grows for content that needs more. Empty fits the content.';
 
     /**
      *  MEASURED, both halves, because the first two things written here were

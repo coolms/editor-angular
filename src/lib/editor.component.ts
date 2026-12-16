@@ -3,12 +3,14 @@ import {
     OnDestroy, ViewChild, ViewEncapsulation, computed, effect, inject, input,
     model, output, signal, untracked,
 } from '@angular/core';
+import { NgComponentOutlet } from '@angular/common';
 import { Editor } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import {
     ContentAdapter, EDITOR_MANIFEST_PROVIDER, EDITOR_TRANSLATE,
     EditorActionContext, EditorProfileManifest, EditorToolbarNodeManifest,
 } from './editor.types';
+import { TABLE_BUBBLE_MENU_DATA, TableBubbleMenuComponent } from './extensions/table/table-bubble-menu.component';
 import { FORM_FIELD_EDIT_EVENT, FormFieldEditEventDetail } from './extensions/form-field/form-field-node-view';
 import { KEPT_REMOVE_EVENT, KeptFragmentGuard, KeptFragmentInlineNode, KeptFragmentNode, type KeptRemoveRequest } from './extensions/kept-fragment/kept-fragment-nodes';
 import { createDragHandle } from './extensions/drag-handle/drag-handle-extension';
@@ -193,7 +195,7 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
     // The loader keeps its OWN (emulated) encapsulation despite this component
     // turning encapsulation off -- its styles stay scoped to itself, which is
     // what lets it be dropped into surfaces that know nothing about each other.
-    imports: [CmsLoaderComponent],
+    imports: [CmsLoaderComponent, NgComponentOutlet],
     changeDetection: ChangeDetectionStrategy.OnPush,
     /**
      * `ViewEncapsulation.None` is required: the editor renders content via
@@ -277,6 +279,15 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
                 }
 
             </div>
+
+            <!-- The table tools, while the caret is in a table: a row under the
+                 toolbar, inside the editor, so it neither covers the toolbar nor
+                 scrolls away with the page. -->
+            @if (tableRow(); as row) {
+                <div class="cms-editor__table-row" role="toolbar" aria-label="Table">
+                    <ng-container *ngComponentOutlet="tableMenu; injector: row" />
+                </div>
+            }
 
             @if (sourceMode()) {
                 <textarea class="cms-editor__source"
@@ -430,6 +441,13 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
              * space. */
             max-height: 7.5rem;
             overflow-y: auto;
+        }
+        /* The table tools while the caret is in a table: the toolbar's second row, held above the scroller. */
+        .cms-editor__table-row {
+            flex: 0 0 auto;
+            padding: 0 8px;
+            border-bottom: 1px solid var(--cms-border);
+            background: var(--cms-bg);
         }
         .cms-editor__toolbar-group {
             display: inline-flex;
@@ -1636,6 +1654,37 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
     private readonly stateTick = signal(0);
     /** Live Tiptap instance; null while torn down. */
     private tiptap: Editor | undefined;
+
+    protected readonly tableMenu = TableBubbleMenuComponent;
+
+    /** The table tools' injector per editor, made once: the row is handed the editor it acts on. */
+    private readonly tableInjectors = new WeakMap<Editor, Injector>();
+
+    /**
+     * The table tools' injector while the caret is in a table of an editable editor whose profile has table controls,
+     * else null: the row is drawn exactly then. Read on every selection change, as the font controls are.
+     */
+    protected tableRow(): Injector | null {
+        this.stateTick();
+        const editor = this.tiptap;
+        if (!editor || this.readOnly() || this.sourceMode() || !editor.isEditable) return null;
+        if (!editor.extensionManager.extensions.some(e => e.name === 'tableControls')) return null;
+        const { $from } = editor.state.selection;
+        for (let depth = $from.depth; depth > 0; depth--) {
+            if ($from.node(depth).type.name === 'table') {
+                let made = this.tableInjectors.get(editor);
+                if (!made) {
+                    made = Injector.create({
+                        providers: [{ provide: TABLE_BUBBLE_MENU_DATA, useValue: { editor } }],
+                        parent: this.injector,
+                    });
+                    this.tableInjectors.set(editor, made);
+                }
+                return made;
+            }
+        }
+        return null;
+    }
 
     /** Listener bound on mount so we can detach on unmount / re-mount. */
     private formFieldEditListener: ((event: Event) => void) | undefined;
