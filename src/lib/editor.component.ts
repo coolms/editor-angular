@@ -1634,11 +1634,14 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
 
     protected readonly tableMenu = TableBubbleMenuComponent;
 
+    /** The table tools' injector per editor, made once: the row is handed the editor it acts on. */
+    private readonly tableInjectors = new WeakMap<Editor, Injector>();
+
     /**
      * The table tools' injector while the caret is in a table of an editable editor whose profile has table controls,
-     * else null: the row is drawn exactly then.
+     * else null: the row is drawn exactly then. Read on every selection change, as the font controls are.
      */
-    protected readonly tableRow = computed<Injector | null>(() => {
+    protected tableRow(): Injector | null {
         this.stateTick();
         const editor = this.tiptap;
         if (!editor || this.readOnly() || this.sourceMode() || !editor.isEditable) return null;
@@ -1646,15 +1649,19 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         const { $from } = editor.state.selection;
         for (let depth = $from.depth; depth > 0; depth--) {
             if ($from.node(depth).type.name === 'table') {
-                return this.tableInjector ??= Injector.create({
-                    providers: [{ provide: TABLE_BUBBLE_MENU_DATA, useValue: { editor } }],
-                    parent: this.injector,
-                });
+                let made = this.tableInjectors.get(editor);
+                if (!made) {
+                    made = Injector.create({
+                        providers: [{ provide: TABLE_BUBBLE_MENU_DATA, useValue: { editor } }],
+                        parent: this.injector,
+                    });
+                    this.tableInjectors.set(editor, made);
+                }
+                return made;
             }
         }
         return null;
-    });
-    private tableInjector: Injector | null = null;
+    }
 
     /** Listener bound on mount so we can detach on unmount / re-mount. */
     private formFieldEditListener: ((event: Event) => void) | undefined;
@@ -3088,8 +3095,6 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             ? await adapter.toEditor(cleaned)
             : cleaned;
 
-        // The table tools are handed the editor they act on: a new editor, a new injector.
-        this.tableInjector = null;
         this.tiptap = new Editor({
             element:    host,
             // Profile units first, then the always-on ones, one unit per name
