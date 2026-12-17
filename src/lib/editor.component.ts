@@ -202,7 +202,7 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
                                 title="More formatting" aria-label="More formatting" aria-haspopup="true"
                                 [attr.aria-expanded]="moreOpen()"
                                 (click)="moreOpen.set(!moreOpen())">
-                            <i class="bi bi-three-dots" aria-hidden="true"></i>
+                            <i class="bi bi-chevron-down" aria-hidden="true"></i>
                         </button>
                         <ng-template cdkConnectedOverlay
                                      [cdkConnectedOverlayOrigin]="moreOrigin"
@@ -332,8 +332,9 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
  its own -- the two surfaces now agree, which is what
                  the author asked for. They were the last two things in a
                  formatting toolbar they were not part of. -->
-            @if (paged() && !sourceMode()) {
+            @if (paged()) {
                 <div class="cms-editor__statusbar">
+                    @if (!sourceMode()) {
                     <div class="cms-editor__pager" role="group" aria-label="Page navigation">
                         <button type="button"
                                 class="cms-editor__btn"
@@ -353,6 +354,10 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
                             <i class="bi bi-chevron-down"></i>
                         </button>
                     </div>
+                    }
+                    <!-- What the editor's owner adds to the view controls, beside the zoom. -->
+                    <div class="cms-editor__view"><ng-content select="[cmsEditorView]" /></div>
+                    @if (!sourceMode()) {
                     <div class="cms-editor__zoom" role="group" aria-label="Zoom">
                         <button type="button" class="cms-editor__btn" title="Zoom out" (click)="zoomBy(1 / 1.1)">
                             <i class="bi bi-zoom-out"></i>
@@ -382,6 +387,7 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
                             <i class="bi bi-zoom-in"></i>
                         </button>
                     </div>
+                    }
                 </div>
             }
 
@@ -630,13 +636,13 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
         .cms-editor__statusbar {
             display: flex;
             align-items: center;
-            justify-content: space-between;
             gap: 8px;
             padding: 4px 8px;
             border-top: 1px solid var(--cms-border);
             background: var(--cms-bg);
             flex: 0 0 auto;
         }
+        .cms-editor__view { display: flex; align-items: center; margin-left: auto; }
         .cms-editor__zoom {
             display: flex;
             align-items: center;
