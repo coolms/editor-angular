@@ -42,6 +42,7 @@ describe('a picture in a document', () => {
         pull('bottom-right', 40);
         expect(stated()).toEqual([180, 90]);
         expect(drawn()).toEqual([240, 120]);
+        expect(editor.isActive('image'), 'it stays selected, to be pulled again').toBe(true);
         editor.commands.undo();
         expect(stated()).toEqual([150, 75]);
         expect(drawn()).toEqual([200, 100]);

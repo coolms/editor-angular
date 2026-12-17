@@ -52,7 +52,8 @@ export const documentImageView: NodeViewRenderer = ({ node, getPos, editor }) =>
                 draw(view.node);
                 return;
             }
-            editor.chain().setNodeSelection(at).updateAttributes(node.type.name, size).run();
+            // Selected again after the change, so its corners can be pulled once more.
+            editor.chain().setNodeSelection(at).updateAttributes(node.type.name, size).setNodeSelection(at).run();
         },
         onUpdate: (next) => {
             if (next.type !== node.type) return false;
