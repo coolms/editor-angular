@@ -3237,6 +3237,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
 const BUILTIN_LABEL_FALLBACKS: Readonly<Record<string, string>> = {
     'editor.toolbar.format.bold':         'Bold',
     'editor.toolbar.format.italic':       'Italic',
+    'editor.toolbar.format.underline':    'Underline',
     'editor.toolbar.format.link':         'Link',
     'editor.toolbar.format.strike':       'Strikethrough',
     'editor.toolbar.format.superscript':  'Superscript',
