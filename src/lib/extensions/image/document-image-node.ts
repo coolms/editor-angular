@@ -1,4 +1,5 @@
 import Image from '@tiptap/extension-image';
+import { documentImageView } from './document-image-view';
 
 /**
  * A plain `<img>` with the size a document states.
@@ -63,6 +64,10 @@ export const DocumentImageNode = Image.extend({
                 },
             },
         };
+    },
+
+    addNodeView() {
+        return documentImageView;
     },
 }).configure({
     // A `data:` URI is the whole point here: an image with no address of its

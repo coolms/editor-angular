@@ -11,6 +11,11 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **The Underline button has its name**, for a profile that lists `format:underline`.
+
+- **A picture in a document is drawn at the size it has on paper**, where it was drawn a quarter smaller, and its two lower
+  corners make it larger or smaller while it is selected: in proportion, never wider than the text, and back with one undo.
+
 ## 2.0.0-alpha.6 (2026-12-14)
 
 - **Read only** (`readOnly`, default false): the editor shows its content and takes nothing typed, pasted or

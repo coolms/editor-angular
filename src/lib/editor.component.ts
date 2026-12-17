@@ -1461,7 +1461,17 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
                 background: var(--cms-accent);
                 pointer-events: none;
             }
-            .ProseMirror.resize-cursor { cursor: col-resize; }
+            &.resize-cursor { cursor: col-resize; }
+
+            /* A document's picture: framed while selected, with a corner to
+             * pull on either side where the document can be changed. */
+            .cms-picture { vertical-align: bottom; line-height: 0; }
+            .cms-picture.ProseMirror-selectednode .cms-picture__frame { outline: 2px solid var(--cms-accent); outline-offset: 1px; }
+            .cms-picture__corner { display: none; position: absolute; bottom: -6px; width: 12px; height: 12px; box-sizing: border-box; border: 2px solid var(--cms-accent); background: var(--cms-surface); }
+            .cms-picture__corner--bottom-left { left: -6px; cursor: nesw-resize; }
+            .cms-picture__corner--bottom-right { right: -6px; cursor: nwse-resize; }
+            &[contenteditable="true"] .cms-picture.ProseMirror-selectednode .cms-picture__corner,
+            .cms-picture--resizing .cms-picture__corner { display: block; }
 
  /* -- Editor code block (lowlight) + code tabs.
              * A dark "code box" with the atom-one-dark token palette so authors
@@ -3227,6 +3237,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
 const BUILTIN_LABEL_FALLBACKS: Readonly<Record<string, string>> = {
     'editor.toolbar.format.bold':         'Bold',
     'editor.toolbar.format.italic':       'Italic',
+    'editor.toolbar.format.underline':    'Underline',
     'editor.toolbar.format.link':         'Link',
     'editor.toolbar.format.strike':       'Strikethrough',
     'editor.toolbar.format.superscript':  'Superscript',
