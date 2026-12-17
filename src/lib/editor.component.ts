@@ -1,9 +1,10 @@
 import {
     AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, Injector,
     OnDestroy, ViewChild, ViewEncapsulation, computed, effect, inject, input,
-    model, output, signal, untracked,
+    model, output, signal, untracked, viewChild,
 } from '@angular/core';
-import { NgComponentOutlet } from '@angular/common';
+import { NgComponentOutlet, NgTemplateOutlet } from '@angular/common';
+import { CdkConnectedOverlay, CdkOverlayOrigin, type ConnectedPosition } from '@angular/cdk/overlay';
 import { Editor } from '@tiptap/core';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import {
@@ -25,13 +26,15 @@ import { CmsTextAlignExtension } from './extensions/align/text-align-extension';
 // From core, not from the kit: the kit imports this package's editor for
 // its richtext field, so a kit import here would close a cycle and neither
 // could be a package.
-import { CmsLoaderComponent } from '@coolms/core-angular';
+import { CmsLoaderComponent, FloatingMenus } from '@coolms/core-angular';
+import { followPagePinch, scrollAfterPinch, type PinchCame, type PinchDrawn, type PinchedPage } from '@coolms/ui-client';
 import { createPasteCleanup } from './extensions/paste-cleanup/paste-cleanup-extension';
 import { buildSlashItems } from './extensions/slash-menu/slash-command-filter';
 import { createSlashMenu } from './extensions/slash-menu/slash-menu-extension';
 import type { SlashCommandItem } from './extensions/slash-menu/slash-menu-types';
 import { EditorActionRegistry } from './registry/editor-action-registry';
 import { ZOOM_MAX, ZOOM_MIN, fitZoomFor } from './fit-zoom';
+import { NARROW_PX, restOf, rowOf, type ToolbarSlot } from './narrow-toolbar';
 import { EditorExtensionRegistry } from './registry/editor-extension-registry';
 import { uniqueByName } from './registry/unique-by-name';
 import type { BorderStyle, FontCatalogue } from '@coolms/document-engine';
@@ -48,34 +51,6 @@ interface ToolbarGroup {
     readonly name:  string;
     readonly nodes: ReadonlyArray<EditorToolbarNodeManifest>;
 }
-
-/**
- * One cluster the toolbar draws, in the order it draws them.
- *
- * ## Why the font pickers are a SLOT rather than a contributor
- *
- * The reported complaint was "font tools, then forms and media, then
- * font tools again". It was accurate, and the cause was a level below the
- * ordering: the font family, size and colour controls were hard-coded in the
- * template AFTER the loop over contributed groups, so no `group`/`priority` in
- * any manifest could ever move them next to Bold and Italic. They were not late
- * in the order; they were outside it.
- *
- * Making them contributors proper is the tidier-sounding fix and is NOT what
- * this is: the manifest describes an icon button bound to an action id, and a
- * font family is a `<select>`, a size is a number input, a colour is
- * `<input type=color>`. Teaching the contribution model about control KINDS is
- * a real slice with a wire format to agree, and it buys nothing until someone
- * outside this component needs to contribute a select.
- *
- * So the editor's own clusters take part in the ORDERING without taking part in
- * the contribution model: one list, built here, holding both. That is also the
- * seam a future drag-to-reorder would reorder -- it can sort slots without
- * caring which kind each one is.
- */
-type ToolbarSlot =
-    | { readonly key: string; readonly kind: 'nodes'; readonly nodes: ReadonlyArray<EditorToolbarNodeManifest> }
-    | { readonly key: string; readonly kind: 'font' };
 
 /**
  * Paper dimensions for the paged canvas, as CSS lengths with the
@@ -195,7 +170,7 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
     // The loader keeps its OWN (emulated) encapsulation despite this component
     // turning encapsulation off -- its styles stay scoped to itself, which is
     // what lets it be dropped into surfaces that know nothing about each other.
-    imports: [CmsLoaderComponent, NgComponentOutlet],
+    imports: [CdkConnectedOverlay, CdkOverlayOrigin, CmsLoaderComponent, NgComponentOutlet, NgTemplateOutlet],
     changeDetection: ChangeDetectionStrategy.OnPush,
     /**
      * `ViewEncapsulation.None` is required: the editor renders content via
@@ -211,25 +186,65 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
     // Paged mode is a HOST class, not a wrapper element: with encapsulation
     // off, one class on the host gates every sheet rule below without adding a
     // box that the split-preview layout would then have to flatten too.
-    host: { '[class.cms-editor--paged]': 'paged()', '[class.cms-editor--read-only]': 'readOnly()' },
+    host: { '[class.cms-editor--paged]': 'paged()', '[class.cms-editor--read-only]': 'readOnly()', '[class.cms-editor--narrow]': 'narrow()' },
     template: `
         <div class="cms-editor">
             <div class="cms-editor__toolbar" role="toolbar" aria-label="Editor toolbar">
-                <!-- ONE list, so the font pickers sit where the order says
- rather than always last. See ToolbarSlot. -->
-                @for (slot of toolbarSlots(); track slot.key) {
+                @if (narrow()) {
+                    <!-- One row on a narrow screen: the most used buttons, then the menu that holds every other. -->
+                    @for (node of rowNodes(); track node.id) {
+                        <ng-container *ngTemplateOutlet="nodeButton; context: { $implicit: node }" />
+                    }
+                    @if (menuSlots().length > 0) {
+                        <span class="cms-editor__toolbar-space"></span>
+                        <button type="button" class="cms-editor__btn cms-editor__more" data-test="cms-editor-more"
+                                cdkOverlayOrigin #moreOrigin="cdkOverlayOrigin"
+                                title="More formatting" aria-label="More formatting" aria-haspopup="true"
+                                [attr.aria-expanded]="moreOpen()"
+                                (click)="moreOpen.set(!moreOpen())">
+                            <i class="bi bi-three-dots" aria-hidden="true"></i>
+                        </button>
+                        <ng-template cdkConnectedOverlay
+                                     [cdkConnectedOverlayOrigin]="moreOrigin"
+                                     [cdkConnectedOverlayOpen]="moreOpen()"
+                                     [cdkConnectedOverlayPositions]="morePositions"
+                                     [cdkConnectedOverlayPush]="true"
+                                     [cdkConnectedOverlayViewportMargin]="8"
+                                     [cdkConnectedOverlayHasBackdrop]="true"
+                                     cdkConnectedOverlayBackdropClass="cdk-overlay-transparent-backdrop"
+                                     (backdropClick)="closeMore()"
+                                     (detach)="moreOpen.set(false)"
+                                     (overlayKeydown)="onMoreKey($event)">
+                            <div class="cms-editor__more-panel" role="toolbar" aria-label="More formatting"
+                                 data-test="cms-editor-more-panel">
+                                <ng-container *ngTemplateOutlet="slotList; context: { $implicit: menuSlots() }" />
+                            </div>
+                        </ng-template>
+                    }
+                } @else {
+                    <ng-container *ngTemplateOutlet="slotList; context: { $implicit: toolbarSlots() }" />
+                }
+            </div>
+
+            <ng-template #nodeButton let-node>
+                <button type="button"
+                        class="cms-editor__btn"
+                        [class.cms-editor__btn--active]="isActive(node)"
+                        [disabled]="sourceMode() && node.id !== 'meta:source'"
+                        [title]="tooltip(node)"
+                        [attr.aria-label]="translateLabel(node.label)"
+                        (click)="pressed(node, $event)">
+                    <i [class]="'bi ' + node.icon"></i>
+                </button>
+            </ng-template>
+
+            <!-- ONE list, so the font pickers sit where the order says rather than always last. See ToolbarSlot. -->
+            <ng-template #slotList let-slots>
+                @for (slot of $any(slots); track slot.key) {
                     @if ('nodes' === slot.kind) {
                         <div class="cms-editor__toolbar-group">
                             @for (node of slot.nodes; track node.id) {
-                                <button type="button"
-                                        class="cms-editor__btn"
-                                        [class.cms-editor__btn--active]="isActive(node)"
-                                        [disabled]="sourceMode() && node.id !== 'meta:source'"
-                                        [title]="tooltip(node)"
-                                        [attr.aria-label]="translateLabel(node.label)"
-                                        (click)="dispatch(node, $event)">
-                                    <i [class]="'bi ' + node.icon"></i>
-                                </button>
+                                <ng-container *ngTemplateOutlet="nodeButton; context: { $implicit: node }" />
                             }
                         </div>
                     } @else {
@@ -277,8 +292,7 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
                     </div>
                     }
                 }
-
-            </div>
+            </ng-template>
 
             <!-- The table tools, while the caret is in a table: a row under the
                  toolbar, inside the editor, so it neither covers the toolbar nor
@@ -301,7 +315,7 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
                      desk padding survive on all four sides and what gives the
                      sheet layer a containing block as wide as the CONTENT
  rather than as wide as the window. -->
-                <div class="cms-editor__scroll" (wheel)="onWheelZoom($event)">
+                <div #editorScroll class="cms-editor__scroll" (wheel)="onWheelZoom($event)">
                     <div #editorMount class="cms-editor__mount"
                          [class.cms-editor__mount--settling]="paged() && !canvasReady()"></div>
                     <!-- Covers the canvas until the first pagination lands.
@@ -442,6 +456,31 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
             max-height: 7.5rem;
             overflow-y: auto;
         }
+        /* Narrow: one row of buttons a finger can hit, and the rest in the menu at its end. */
+        .cms-editor--narrow .cms-editor__toolbar { flex-wrap: nowrap; overflow: hidden; padding: 4px; gap: 0; }
+        .cms-editor--narrow .cms-editor__toolbar .cms-editor__btn { width: 40px; height: 40px; flex: 0 0 40px; font-size: 1.0625rem; }
+        .cms-editor__toolbar-space { flex: 1; }
+        .cms-editor__more-panel {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 4px;
+            box-sizing: border-box;
+            width: 344px;
+            max-width: calc(100vw - 16px);
+            max-height: 60vh;
+            overflow-y: auto;
+            padding: 8px;
+            color: var(--cms-text);
+            background: var(--cms-surface);
+            border: 1px solid var(--cms-border);
+            border-radius: var(--cms-radius);
+            box-shadow: var(--cms-shadow-lg);
+        }
+        .cms-editor__more-panel .cms-editor__toolbar-group { border-right: none; padding: 0; }
+        .cms-editor__more-panel .cms-editor__btn,
+        .cms-editor__more-panel .cms-editor__fontcolor { width: 40px; height: 40px; }
+        .cms-editor__more-panel .cms-editor__font,
+        .cms-editor__more-panel .cms-editor__fontsize { height: 40px; font-size: 1rem; }
         /* The table tools while the caret is in a table: the toolbar's second row, held above the scroller. */
         .cms-editor__table-row {
             flex: 0 0 auto;
@@ -863,6 +902,8 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
             flex: 1;
             min-height: 200px;
             overflow: auto;
+            /* One finger scrolls the desk; two are the editor's (see pinchedPage), never the browser's zoom of the whole page. */
+            touch-action: pan-x pan-y;
             /*  Load-bearing since the fit began MAGNIFYING. The fit is
                computed from this box's clientWidth, and a scrollbar that comes
                and goes changes that by ~15px -- so a page scaled to fill can
@@ -1750,6 +1791,53 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         return slots;
     });
 
+    /** The editor's own width, as last measured; 0 before the first. */
+    private readonly width = signal(0);
+
+    /** Drawn narrow, as on a phone: the toolbar is one row, and what does not fit in it is in its menu. */
+    readonly narrow = computed<boolean>(() => this.width() > 0 && this.width() < NARROW_PX);
+
+    /** The buttons of the one row. */
+    readonly rowNodes = computed(() => rowOf(this.toolbarSlots(), this.width()));
+
+    /** What the one row does not hold, in the toolbar's own order. */
+    readonly menuSlots = computed(() => restOf(this.toolbarSlots(), this.rowNodes()));
+
+    /** The menu of the one row is open. */
+    protected readonly moreOpen = signal(false);
+
+    /** One floating menu open in the whole app: opening another closes this one, the focus left where it is. */
+    protected readonly releaseMore = inject(FloatingMenus).track(() => this.moreOpen(), () => this.moreOpen.set(false));
+
+    protected readonly morePositions: ConnectedPosition[] = [
+        { originX: 'end', originY: 'bottom', overlayX: 'end', overlayY: 'top', offsetY: 4 },
+        { originX: 'end', originY: 'top', overlayX: 'end', overlayY: 'bottom', offsetY: -4 },
+    ];
+
+    /** The menu closed, the caret back in the document. */
+    protected closeMore(): void {
+        this.moreOpen.set(false);
+        this.tiptap?.commands.focus();
+    }
+
+    protected onMoreKey(event: KeyboardEvent): void {
+        if (event.key !== 'Escape') return;
+        event.preventDefault();
+        this.closeMore();
+    }
+
+    private readonly moreButton = viewChild<CdkOverlayOrigin>('moreOrigin');
+
+    /** A button of the toolbar, or of its menu: the menu closes, and what the button opens hangs from the menu's button. */
+    protected pressed(node: EditorToolbarNodeManifest, event: MouseEvent): void {
+        if (!this.moreOpen()) {
+            this.dispatch(node, event);
+            return;
+        }
+        this.moreOpen.set(false);
+        this.dispatchAction(node, (this.moreButton()?.elementRef.nativeElement as HTMLElement | undefined) ?? null);
+    }
+
     readonly groupedNodes = computed<ReadonlyArray<ToolbarGroup>>(() => {
         const nodes = this.profileSlice()?.contributors ?? [];
         // Group preserves the (group, priority) order from the resolver.
@@ -1805,6 +1893,17 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                 this.familiesRequested = true;
                 untracked(() => this.requestOfferedFamilies());
             }
+        });
+
+        // Two fingers on the sheet are the editor's; the source view has none. The scroller comes and goes with that view.
+        effect((onCleanup) => {
+            const scroller = this.scroller()?.nativeElement;
+            if (!scroller || !this.paged()) return;
+            onCleanup(followPagePinch(scroller, {
+                page: () => this.pinchedPage(),
+                draw: (drawn) => this.drawPinch(drawn),
+                came: (came) => this.pinchCame(came),
+            }));
         });
 
         // Read only follows the input on the mounted editor; no update is emitted, so the content is not rewritten.
@@ -1906,8 +2005,12 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         // subscription that survives source mode: the mount element is inside
         // an @if and is replaced every time it toggles, so an observer bound to
         // it would end up watching a detached node.
-        this.fitObserver = new ResizeObserver(() => this.fitSheet());
+        this.fitObserver = new ResizeObserver(() => {
+            this.width.set(this.host.nativeElement.clientWidth);
+            this.fitSheet();
+        });
         this.fitObserver.observe(this.host.nativeElement);
+        this.width.set(this.host.nativeElement.clientWidth);
         this.fitSheet();
     }
 
@@ -1940,6 +2043,9 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
 
     /** Set the first time {@link offersFonts} holds; the list is asked for once. */
     private familiesRequested = false;
+
+    /** The sheet's width at 100%, as last measured. */
+    private paperPx = 0;
 
     /** Watches the workspace so the sheet re-fits when the pane resizes. */
     private fitObserver?: ResizeObserver;
@@ -2053,6 +2159,56 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         this.zoomBy(event.deltaY < 0 ? 1.1 : 1 / 1.1);
     }
 
+    private readonly scroller = viewChild<ElementRef<HTMLElement>>('editorScroll');
+
+    /** Where the sheet's top-left corner is in the window: in the middle of its desk, under the desk's padding. */
+    private sheetCorner(mount: HTMLElement): { x: number; y: number } {
+        const desk = mount.getBoundingClientRect();
+        return {
+            x: desk.left + (desk.width - this.paperPx * this.zoomNow()) / 2,
+            y: desk.top + Number.parseFloat(getComputedStyle(mount).paddingTop),
+        };
+    }
+
+    private zoomNow(): number {
+        return this.zoomOverride() ?? this.fittedZoom();
+    }
+
+    /** The sheet as two fingers meet it; none while it is not laid out, or where the editor has no paper. */
+    private pinchedPage(): PinchedPage | null {
+        const mount = this.editorMountRef?.nativeElement;
+        if (!this.paged() || !mount || this.paperPx <= 0) return null;
+        return { corner: this.sheetCorner(mount), scale: this.zoomNow(), min: ZOOM_MIN, max: ZOOM_MAX };
+    }
+
+    /** The desk with its sheets, scaled as drawn while the fingers move: about the sheet's corner, the text not laid out again. */
+    private drawPinch(drawn: PinchDrawn | null): void {
+        const mount = this.editorMountRef?.nativeElement;
+        if (!mount) return;
+        if (drawn === null) {
+            mount.style.removeProperty('transform');
+            mount.style.removeProperty('transform-origin');
+            return;
+        }
+        if (mount.style.transform === '') {
+            const desk = mount.getBoundingClientRect();
+            const corner = this.sheetCorner(mount);
+            mount.style.transformOrigin = `${corner.x - desk.left}px ${corner.y - desk.top}px`;
+        }
+        mount.style.transform = `translate(${drawn.x}px, ${drawn.y}px) scale(${drawn.factor})`;
+    }
+
+    /** The fingers lifted: the sheet laid out at the scale reached, which the zoom field shows, the point held back in place. */
+    private pinchCame(came: PinchCame): void {
+        const mount = this.editorMountRef?.nativeElement;
+        const scroller = this.scroller()?.nativeElement;
+        if (!mount || !scroller) return;
+        if (came.factor !== 1) this.applyZoom(came.scale);
+        const by = scrollAfterPinch(came, this.sheetCorner(mount));
+        scroller.scrollLeft += by.x;
+        scroller.scrollTop += by.y;
+    }
+
     private applyZoom(next: number): void {
         const clamped = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next));
         this.zoomOverride.set(Math.round(clamped * 1000) / 1000);
@@ -2069,6 +2225,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         probe.style.cssText = 'position:absolute;top:0;left:0;visibility:hidden;pointer-events:none;width:' + geometry.width;
         host.appendChild(probe);
         const paperPx = probe.offsetWidth;
+        this.paperPx = paperPx;
         probe.remove();
 
         // The gutter keeps the sheet's shadow off the scrollbar; without it a

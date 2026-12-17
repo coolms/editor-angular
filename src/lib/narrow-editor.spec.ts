@@ -1,0 +1,111 @@
+import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
+import { CoolmsEditorComponent } from './editor.component';
+import { EDITOR_MANIFEST_PROVIDER, type EditorToolbarNodeManifest } from './editor.types';
+import { provideCoolmsEditor } from './providers/provide-coolms-editor';
+
+/** The document editor as wide as a phone: one row of tools with a menu, and two fingers that scale the sheet alone. */
+describe('the document editor on a phone', () => {
+    const node = (id: string, icon: string): EditorToolbarNodeManifest => ({
+        id, group: id.split(':')[0], priority: 10, icon, label: id, actionType: 'tiptap.toggleMark', actionParams: { mark: 'bold' }, extensions: ['bold'], stateKeys: [],
+    });
+    const NODES = [
+        ...['bold', 'italic', 'underline', 'link', 'strike', 'superscript', 'subscript', 'alignLeft', 'alignCenter', 'alignRight'].map(n => node('format:' + n, 'bi-type-bold')),
+        ...['h1', 'h2', 'h3', 'bulletList', 'orderedList', 'table', 'footnote'].map(n => node('block:' + n, 'bi-type-h1')),
+    ];
+    let frame: HTMLElement;
+
+    beforeEach(() => {
+        frame = document.createElement('div');
+        frame.style.cssText = 'position:fixed;left:0;top:0;display:flex;flex-direction:column;height:640px';
+        document.body.appendChild(frame);
+        TestBed.configureTestingModule({
+            providers: [
+                provideHttpClient(), provideHttpClientTesting(), provideCoolmsEditor(),
+                { provide: EDITOR_MANIFEST_PROVIDER, useValue: { getProfile: () => ({ contributors: NODES, allowedWidgets: [] }) } },
+            ],
+        });
+    });
+    afterEach(() => {
+        frame.remove();
+        document.querySelectorAll('.cdk-overlay-container').forEach(c => c.replaceChildren());
+    });
+
+    const settle = async (fixture: ComponentFixture<unknown>): Promise<void> => {
+        for (let i = 0; i < 4; i++) {
+            await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+            fixture.detectChanges();
+        }
+    };
+    async function mount(width: number): Promise<ComponentFixture<CoolmsEditorComponent>> {
+        frame.style.width = `${width}px`;
+        const fixture = TestBed.createComponent(CoolmsEditorComponent);
+        frame.appendChild(fixture.nativeElement as HTMLElement);
+        fixture.componentRef.setInput('profile', 'document');
+        fixture.componentRef.setInput('pageGeometry', { width: '210mm', height: '297mm' });
+        fixture.componentInstance.content.set('<p>One</p><p>Two</p>');
+        fixture.detectChanges();
+        await settle(fixture);
+        return fixture;
+    }
+    const within = (selector: string): HTMLElement[] => [...frame.querySelectorAll<HTMLElement>(selector)];
+    const labels = (root: ParentNode): string[] => [...root.querySelectorAll('.cms-editor__btn')].map(b => b.getAttribute('aria-label') ?? b.getAttribute('title') ?? '');
+
+    it('draws one row inside the screen, and every other tool in the menu at its end', async () => {
+        const fixture = await mount(360);
+        const toolbar = within('.cms-editor__toolbar')[0];
+        expect(toolbar.offsetHeight).toBeLessThan(56);
+        for (const button of toolbar.querySelectorAll('.cms-editor__btn')) {
+            const box = button.getBoundingClientRect();
+            expect(box.width, 'a finger hits it').toBeGreaterThanOrEqual(40);
+            expect(box.right).toBeLessThanOrEqual(360);
+        }
+        const inRow = labels(toolbar).filter(l => l !== 'More formatting');
+        expect(inRow.slice(0, 3)).toEqual(['format:bold', 'format:italic', 'format:underline']);
+
+        toolbar.querySelector<HTMLElement>('[data-test="cms-editor-more"]')!.click();
+        await settle(fixture);
+        const panel = document.querySelector<HTMLElement>('[data-test="cms-editor-more-panel"]')!;
+        expect([...inRow, ...labels(panel).filter(l => l !== 'Clear font')].sort()).toEqual(NODES.map(n => n.id).sort());
+        expect(panel.querySelector('.cms-editor__font')).not.toBeNull();
+        const box = panel.getBoundingClientRect();
+        expect(box.left >= 0 && box.right <= window.innerWidth, `${box.left} to ${box.right}`).toBe(true);
+
+        panel.querySelector<HTMLElement>('.cms-editor__btn')!.click();
+        await settle(fixture);
+        expect(document.querySelector('[data-test="cms-editor-more-panel"]')).toBeNull();
+    });
+
+    it('a wide editor keeps the whole toolbar and has no such menu', async () => {
+        await mount(1100);
+        expect(within('[data-test="cms-editor-more"]')).toEqual([]);
+        expect(labels(within('.cms-editor__toolbar')[0]).filter(l => l !== 'Clear font').length).toBe(NODES.length);
+    });
+
+    it('two fingers scale the sheet, the point between them stays there, and the toolbar keeps its size', async () => {
+        const fixture = await mount(360);
+        const scroller = within('.cms-editor__scroll')[0];
+        const toolbar = within('.cms-editor__toolbar')[0].getBoundingClientRect();
+        const width = (): number => within('.cms-editor__sheets')[0]?.getBoundingClientRect().width ?? within('.ProseMirror')[0].getBoundingClientRect().width;
+        const before = width();
+        const top = scroller.getBoundingClientRect().top;
+        const touch = (type: string, ...xs: number[]): boolean => {
+            const touches = xs.map((clientX, identifier) => new Touch({ identifier, target: scroller, clientX, clientY: top + 200 }));
+            return scroller.dispatchEvent(new TouchEvent(type, { touches, bubbles: true, cancelable: true }));
+        };
+        expect(getComputedStyle(scroller).touchAction).toBe('pan-x pan-y');
+        expect(touch('touchstart', 180), 'one finger scrolls').toBe(true);
+        expect(touch('touchstart', 130, 230), 'two are the editor\'s').toBe(false);
+        touch('touchmove', 80, 280);
+        expect(width() / before).toBeCloseTo(2, 1);
+        expect(within('.cms-editor__mount')[0].style.transform).toContain('scale(2)');
+        touch('touchend');
+        await settle(fixture);
+        expect(within('.cms-editor__mount')[0].style.transform).toBe('');
+        expect(width() / before).toBeCloseTo(2, 1);
+        expect(within('.cms-editor__toolbar')[0].getBoundingClientRect().height).toBe(toolbar.height);
+        const field = within('.cms-editor__zoom-select')[0] as HTMLSelectElement;
+        expect(Number(field.value) / 100).toBeCloseTo(before * 2 / (210 / 25.4 * 96), 1);
+    });
+});

@@ -38,6 +38,8 @@ export interface TextStyleAttributes {
     background: string | null;
     /** A character style's resolved values, as the server declared them (`data-inherited`); kept, never set here. */
     inherited?: string | null;
+    /** The character style the run names in its file, by the file's own id (`data-character-style`); kept, never set here. */
+    characterStyle?: string | null;
 }
 
 declare module '@tiptap/core' {
@@ -92,6 +94,12 @@ export const CoolmsTextStyle = Mark.create({
                 parseHTML: (el: HTMLElement) => el.style.backgroundColor || null,
                 renderHTML: () => ({}),
             },
+            characterStyle: {
+                default: null,
+                parseHTML: (el: HTMLElement) => el.getAttribute('data-character-style') || null,
+                renderHTML: (attrs: { characterStyle?: string | null }) =>
+                    (attrs.characterStyle ? { 'data-character-style': attrs.characterStyle } : {}),
+            },
         };
     },
 
@@ -113,7 +121,8 @@ export const CoolmsTextStyle = Mark.create({
                 // without it. Every property this mark can write, it must also
                 // recognise.
                 // A character-styled run with nothing of its own still carries what its style resolves to.
-                return (s.fontFamily || s.fontSize || s.color || s.backgroundColor || el.hasAttribute('data-inherited')) ? {} : false;
+                return (s.fontFamily || s.fontSize || s.color || s.backgroundColor || el.hasAttribute('data-inherited')
+                    || el.hasAttribute('data-character-style')) ? {} : false;
             },
         }];
     },
