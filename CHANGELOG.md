@@ -11,6 +11,14 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **A run keeps the character style it names in its Word file** (`data-character-style`) through the editor and a save.
+
+- **The toolbar of a narrow editor is one row** (under 640 pixels, a phone either way up): the buttons used most, large
+  enough for a finger, and every other with the font controls in a menu at the row's end, so none is out of reach.
+
+- **Two fingers scale the page alone**, not the toolbar and the bars around it: the sheet follows them, is laid out at the
+  scale reached when they lift, and the zoom field shows it. Needs `@coolms/ui-client` 0.1.0-alpha.27 or later.
+
 - **The Underline button has its name**, for a profile that lists `format:underline`.
 
 - **A picture in a document is drawn at the size it has on paper**, where it was drawn a quarter smaller, and its two lower

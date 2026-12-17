@@ -72,6 +72,13 @@ describe('the values a run inherits', () => {
             expect(span?.textContent).toBe('code');
             expect(span?.getAttribute(INHERITED_ATTRIBUTE)).toBe(json);
         });
+
+        it('a run keeps the character style it names in its file, with and without a look of its own', () => {
+            const out = roundTrip('<p><span data-character-style="Loud">a</span> <span style="color: rgb(255, 0, 0)" data-character-style="Emphasis1">b</span> c</p>');
+            const spans = Array.from(new DOMParser().parseFromString(out, 'text/html').querySelectorAll('span'));
+            expect(spans.map(el => [el.textContent, el.getAttribute('data-character-style')])).toEqual([['a', 'Loud'], ['b', 'Emphasis1']]);
+            expect(spans[1].style.color).toBe('rgb(255, 0, 0)');
+        });
     });
 
     describe('in the toolbar', () => {
