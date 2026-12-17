@@ -1,9 +1,19 @@
+import { Component } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { CoolmsEditorComponent } from './editor.component';
 import { EDITOR_MANIFEST_PROVIDER, type EditorToolbarNodeManifest } from './editor.types';
 import { provideCoolmsEditor } from './providers/provide-coolms-editor';
+
+@Component({
+    standalone: true,
+    imports: [CoolmsEditorComponent],
+    template: `<coolms-editor profile="document" [pageGeometry]="{ width: '210mm', height: '297mm' }" content="<p>One</p>">
+        @if (true) { <span cmsEditorView><button type="button" id="owners">Side by side</button></span> }
+    </coolms-editor>`,
+})
+class OwnerComponent {}
 
 /** The document editor as wide as a phone: one row of tools with a menu, and two fingers that scale the sheet alone. */
 describe('the document editor on a phone', () => {
@@ -51,6 +61,20 @@ describe('the document editor on a phone', () => {
     }
     const within = (selector: string): HTMLElement[] => [...frame.querySelectorAll<HTMLElement>(selector)];
     const labels = (root: ParentNode): string[] => [...root.querySelectorAll('.cms-editor__btn')].map(b => b.getAttribute('aria-label') ?? b.getAttribute('title') ?? '');
+
+    it('draws its owner\'s view control in the bottom bar, right before the zoom', async () => {
+        frame.style.width = '1000px';
+        const fixture = TestBed.createComponent(OwnerComponent);
+        frame.appendChild(fixture.nativeElement as HTMLElement);
+        fixture.detectChanges();
+        await settle(fixture);
+        const bar = within('.cms-editor__statusbar')[0];
+        const button = bar.querySelector<HTMLElement>('#owners')!.getBoundingClientRect();
+        const zoom = bar.querySelector<HTMLElement>('.cms-editor__zoom')!.getBoundingClientRect();
+        expect(button.right).toBeLessThanOrEqual(zoom.left);
+        expect(zoom.left - button.right).toBeLessThan(20);
+        expect(bar.getBoundingClientRect().right - zoom.right, 'the zoom stays at the end').toBeLessThan(20);
+    });
 
     it('draws one row inside the screen, and every other tool in the menu at its end', async () => {
         const fixture = await mount(360);

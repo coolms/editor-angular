@@ -1,3 +1,4 @@
+import { cellLinesPlugin } from './table-lines';
 import { Table } from '@tiptap/extension-table';
 
 /**
@@ -71,6 +72,10 @@ const numberAttribute = (key: string, attribute: string) => ({
  * document that states them carries them.
  */
 export const CmsTable = Table.extend({
+    addProseMirrorPlugins() {
+        return [...(this.parent?.() ?? []), cellLinesPlugin(() => this.editor.isEditable)];
+    },
+
     addAttributes() {
         return {
             ...this.parent?.(),

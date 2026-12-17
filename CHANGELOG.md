@@ -11,6 +11,10 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- The owner of a paged editor can add view controls beside the zoom (`cmsEditorView`), and the menu of a narrow toolbar opens from a chevron: three dots are the page's own menu.
+
+- A document open for reading draws each table cell's own lines where the document states them (`data-lines`), in place of the editor's guide lines. They are never written back.
+
 - **A run keeps the character style it names in its Word file** (`data-character-style`) through the editor and a save.
 
 - **The toolbar of a narrow editor is one row** (under 640 pixels, a phone either way up): the buttons used most, large
