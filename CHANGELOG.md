@@ -11,6 +11,10 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **A table row is never laid out shorter than it is drawn**: its stated height stays a floor, and so does the height
+  the browser drew (large text, spacing in a cell), so a row that does not fit moves whole to the next page and none
+  sits in the gap between pages.
+
 ## 2.0.0-alpha.8 (2026-12-19)
 
 - 2.0.0-alpha.7 was tagged but never published; this version carries all of it. A line with no colour of its own is

@@ -193,6 +193,23 @@ describe('flowBlocksFromDoc', () => {
         expect(item.rows[1]?.heightPx).toBeUndefined();
     });
 
+    it('counts a row as tall as the browser drew it when that is more than it states, never less', () => {
+        const doc = schema.node('doc', null, [
+            schema.node('table', null, [
+                schema.node('tableRow', { height: 10 }, [schema.node('tableCell', null, [paragraph('Big text')])]),
+                schema.node('tableRow', { height: 30 }, [schema.node('tableCell', null, [paragraph('Short')])]),
+            ]),
+        ]);
+        // The first row is drawn 80px tall (its text is large), the second 20px (less than its 30pt).
+        const rows: number[] = [];
+        doc.descendants((node, pos) => { if (node.type.name === 'tableRow') rows.push(pos); });
+        const drawn = new Map([[rows[0], 80], [rows[1], 20]]);
+        const [item] = flowBlocksFromDoc(doc, { ...options(), measureHeightAt: (pos: number) => drawn.get(pos) ?? null });
+        if (undefined === item || !isFlowTable(item)) throw new Error('expected a table');
+        expect(item.rows[0]?.heightPx).toBe(80);
+        expect(item.rows[1]?.heightPx).toBe(40);
+    });
+
     /**
      *  The engine falls back to deriving "this row repeats" from its cells
      * being header cells -- a guess that disagreed with the `.docx`, which
