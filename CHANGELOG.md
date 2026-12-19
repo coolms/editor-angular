@@ -11,6 +11,8 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+## 2.0.0-alpha.8 (2026-12-19)
+
 - 2.0.0-alpha.7 was tagged but never published; this version carries all of it. A line with no colour of its own is
   drawn black, as before.
 
