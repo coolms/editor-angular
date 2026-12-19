@@ -55,7 +55,7 @@ function ownLinesStyle(value: unknown): string | null {
         const line = own[side]!;
         if (line.eighths === 0) return `border-${side}: none`;
         const width = line.kind === 'thick' ? Math.max(12, line.eighths) : line.eighths;
-        return `border-${side}: max(1px, ${width / 8}pt) ${OWN_KINDS[line.kind] ?? 'solid'} ${line.color.toLowerCase() === 'auto' ? '#000' : '#' + line.color}`;
+        return `border-${side}: max(1px, ${width / 8}pt) ${OWN_KINDS[line.kind] ?? 'solid'} ${line.color.toLowerCase() === 'auto' ? 'black' : '#' + line.color}`;
     }).join('; ') || null;
 }
 
@@ -80,7 +80,7 @@ export function tableFromFilePlugin(): Plugin {
                         ? table.attrs['cellMarginHorizontalTwips'] : WORD_CELL_MARGIN_TWIPS.horizontal;
                     const padding = `padding: ${vertical / 20}pt ${horizontal / 20}pt`;
                     const eighths = typeof table.attrs['borderEighths'] === 'number' ? table.attrs['borderEighths'] : 0;
-                    const colour = typeof table.attrs['borderColor'] === 'string' && table.attrs['borderColor'] !== '' ? '#' + table.attrs['borderColor'].replace('#', '') : '#000';
+                    const colour = typeof table.attrs['borderColor'] === 'string' && table.attrs['borderColor'] !== '' ? '#' + table.attrs['borderColor'].replace('#', '') : 'black';
                     // A cell that states no lines of its own in a table that has lines: the table's own line, or none.
                     const unstated = eighths > 0 ? `border: max(1px, ${eighths / 8}pt) solid ${colour}` : 'border: none';
                     let lined = eighths > 0;

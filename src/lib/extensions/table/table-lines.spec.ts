@@ -11,7 +11,7 @@ import { paragraphSpacingStyle } from './table-from-file';
 describe("a table from a file: its cells' lines, margins and spacing", () => {
     it('are drawn side by side as stated; a side without a line gives way to its neighbour', () => {
         expect(cellLinesStyle('top:4:FF0000:single right:0 bottom:12:auto:double left:8:00ff00:dashed')).toBe(
-            'border-top: max(1px, 0.5pt) solid #FF0000; border-right: none; border-bottom: max(1px, 1.5pt) double #000; border-left: max(1px, 1pt) dashed #00ff00',
+            'border-top: max(1px, 0.5pt) solid #FF0000; border-right: none; border-bottom: max(1px, 1.5pt) double black; border-left: max(1px, 1pt) dashed #00ff00',
         );
     });
 
