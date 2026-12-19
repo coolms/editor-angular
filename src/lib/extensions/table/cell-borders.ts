@@ -132,7 +132,7 @@ export const cellOwnFormatAttributes = () => ({
         default: null as string | null,
         parseHTML: (element: HTMLElement): string | null => element.getAttribute(CELL_OWN_LINES_ATTRIBUTE),
         renderHTML: (attrs: Record<string, unknown>): Record<string, string> =>
-            typeof attrs['cellLines'] === 'string' ? { [CELL_OWN_LINES_ATTRIBUTE]: attrs['cellLines'] as string } : {},
+            typeof attrs['cellLines'] === 'string' ? { [CELL_OWN_LINES_ATTRIBUTE]: attrs['cellLines'] } : {},
     },
     shading: {
         default: null as string | null,
@@ -141,6 +141,6 @@ export const cellOwnFormatAttributes = () => ({
             return value !== null && /^[0-9A-Fa-f]{6}$/.test(value) ? value : null;
         },
         renderHTML: (attrs: Record<string, unknown>): Record<string, string> =>
-            typeof attrs['shading'] === 'string' ? { [CELL_SHADING_ATTRIBUTE]: attrs['shading'] as string } : {},
+            typeof attrs['shading'] === 'string' ? { [CELL_SHADING_ATTRIBUTE]: attrs['shading'] } : {},
     },
 });

@@ -115,7 +115,7 @@ export const CmsParagraphFormatExtension = Extension.create({
             default: null as string | null,
             parseHTML: (element: HTMLElement): string | null => element.getAttribute(name),
             renderHTML: (attrs: Record<string, unknown>): Record<string, string> =>
-                typeof attrs[key] === 'string' && attrs[key] !== '' ? { [name]: attrs[key] as string } : {},
+                typeof attrs[key] === 'string' && attrs[key] !== '' ? { [name]: attrs[key] } : {},
         });
         return [{
             types: FORMATTED,

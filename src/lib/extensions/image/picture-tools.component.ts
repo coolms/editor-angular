@@ -9,7 +9,7 @@ export const PICTURE_TOOLS_DATA = new InjectionToken<{ readonly editor: Editor }
 export function selectedPicture(editor: Editor): { pos: number; attrs: Record<string, unknown> } | null {
     const selection = editor.state.selection;
     return selection instanceof NodeSelection && selection.node.type.name === 'image'
-        ? { pos: selection.from, attrs: selection.node.attrs as Record<string, unknown> }
+        ? { pos: selection.from, attrs: selection.node.attrs }
         : null;
 }
 

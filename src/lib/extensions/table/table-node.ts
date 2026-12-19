@@ -83,7 +83,7 @@ export const CmsTable = Table.extend({
                 default: null as string | null,
                 parseHTML: (element: HTMLElement): string | null => element.getAttribute('data-table-lines'),
                 renderHTML: (attrs: Record<string, unknown>): Record<string, string> =>
-                    typeof attrs['tableLines'] === 'string' ? { 'data-table-lines': attrs['tableLines'] as string } : {},
+                    typeof attrs['tableLines'] === 'string' ? { 'data-table-lines': attrs['tableLines'] } : {},
             },
             ...this.parent?.(),
             widthTwips: numberAttribute('widthTwips', TABLE_WIDTH_ATTRIBUTE),
