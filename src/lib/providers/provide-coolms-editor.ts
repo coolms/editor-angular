@@ -12,6 +12,7 @@ import Blockquote from '@tiptap/extension-blockquote';
 import Link from '@tiptap/extension-link';
 import Document from '@tiptap/extension-document';
 import Paragraph from '@tiptap/extension-paragraph';
+import { paragraphSpacingAttribute } from '../extensions/table/table-from-file';
 import Text from '@tiptap/extension-text';
 import History from '@tiptap/extension-history';
 import { Gapcursor } from '@tiptap/extension-gapcursor';
@@ -19,6 +20,7 @@ import { CmsTable } from '../extensions/table/table-node';
 import { CmsHardBreak } from '../extensions/page-break/hard-break-node';
 import { CmsTableRow } from '../extensions/table/table-row';
 import { CmsFootnoteInsertHandler } from '../extensions/footnote/footnote-insert.handler';
+import { ParagraphFormatHandler } from '../actions/paragraph-format.handler';
 import { CmsTextAlignSetHandler } from '../actions/cms-text-align-set.handler';
 import { EditorOpenLinkDialogHandler } from '../actions/editor-open-link-dialog.handler';
 import { EditorToggleSourceModeHandler } from '../actions/editor-toggle-source-mode.handler';
@@ -99,6 +101,7 @@ export function provideCoolmsEditor(): Provider[] {
                 // One handler for four buttons; they differ only by the
                 // 'align' action parameter.
                 actions.register('cmsTextAlign.set',         new CmsTextAlignSetHandler());
+                actions.register('paragraph.format',         new ParagraphFormatHandler());
                 actions.register('cmsFootnote.insert',       new CmsFootnoteInsertHandler());
 
                 // -- Tiptap extensions (canonical names from PHP manifest)
@@ -108,7 +111,8 @@ export function provideCoolmsEditor(): Provider[] {
                 // (e.g. nobody enabled lists), the resolver simply won't
                 // pick the factory.
                 extensions.register('document',    () => Document);
-                extensions.register('paragraph',   () => Paragraph);
+                // A paragraph in a table from a file carries its spacing, for drawing alone (table-from-file).
+                extensions.register('paragraph',   () => Paragraph.extend({ addAttributes() { return { ...this.parent?.(), ...paragraphSpacingAttribute() }; } }));
                 extensions.register('text',        () => Text);
                 // hardBreak enables Shift+Enter -> `<br>` (soft line break)
                 // inside the current block. Always seeded by editor.component.

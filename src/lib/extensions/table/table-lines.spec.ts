@@ -6,8 +6,9 @@ import { CoolmsEditorComponent } from '../../editor.component';
 import { EDITOR_MANIFEST_PROVIDER, type EditorToolbarNodeManifest } from '../../editor.types';
 import { provideCoolmsEditor } from '../../providers/provide-coolms-editor';
 import { cellLinesStyle } from './table-lines';
+import { paragraphSpacingStyle } from './table-from-file';
 
-describe("a table cell's own lines", () => {
+describe("a table from a file: its cells' lines, margins and spacing", () => {
     it('are drawn side by side as stated; a side without a line gives way to its neighbour', () => {
         expect(cellLinesStyle('top:4:FF0000:single right:0 bottom:12:auto:double left:8:00ff00:dashed')).toBe(
             'border-top: max(1px, 0.5pt) solid #FF0000; border-right: none; border-bottom: max(1px, 1.5pt) double #000; border-left: max(1px, 1pt) dashed #00ff00',
@@ -20,6 +21,15 @@ describe("a table cell's own lines", () => {
             'top:4:red;position:fixed:single right:0 bottom:0 left:0', 'top:4:000000:url(x) right:0 bottom:0 left:0',
         ]) {
             expect(cellLinesStyle(value), value).toBeNull();
+        }
+    });
+
+    it('reads a paragraph\'s spacing in points, and nothing that is not spacing', () => {
+        expect(paragraphSpacingStyle('before:0 after:160 line:259:auto')).toBe('margin-top: 0pt; margin-bottom: 8pt; line-height: 1.079');
+        expect(paragraphSpacingStyle('before:20 after:0 line:280:exact')).toBe('margin-top: 1pt; margin-bottom: 0pt; line-height: 14pt');
+        expect(paragraphSpacingStyle('before:0 after:0 line:300:atLeast')).toBe('margin-top: 0pt; margin-bottom: 0pt; line-height: max(1.15em, 15pt)');
+        for (const value of ['', 'before:1', 'before:0 after:0 line:240:url(x)', 'before:0;color:red after:0']) {
+            expect(paragraphSpacingStyle(value), value).toBeNull();
         }
     });
 
@@ -43,6 +53,16 @@ describe("a table cell's own lines", () => {
         });
         afterEach(() => fixture.nativeElement.remove());
 
+        async function mountWith(doc: string): Promise<HTMLElement[]> {
+            fixture?.nativeElement.remove();
+            fixture = TestBed.createComponent(CoolmsEditorComponent);
+            document.body.appendChild(fixture.nativeElement as HTMLElement);
+            fixture.componentRef.setInput('profile', 'document');
+            fixture.componentInstance.content.set(doc);
+            fixture.detectChanges();
+            await settle();
+            return cells();
+        }
         async function mount(readOnly: boolean): Promise<HTMLElement[]> {
             fixture = TestBed.createComponent(CoolmsEditorComponent);
             document.body.appendChild(fixture.nativeElement as HTMLElement);
@@ -62,20 +82,45 @@ describe("a table cell's own lines", () => {
         const cells = (): HTMLElement[] => [...(fixture.nativeElement as HTMLElement).querySelectorAll<HTMLElement>('td')];
         const top = (cell: HTMLElement): string => `${getComputedStyle(cell).borderTopStyle} ${getComputedStyle(cell).borderTopColor}`;
 
-        it('shows them while the document is read, and the guide lines where none are stated', async () => {
+        it('shows them while the document is read; a cell that states none, in a table with lines, has none', async () => {
             const [stated, plain] = await mount(true);
             expect(top(stated)).toBe('solid rgb(0, 0, 255)');
             expect(getComputedStyle(stated).borderBottomStyle).toBe('none');
-            expect(getComputedStyle(plain).borderTopStyle).toBe('dashed');
+            expect(getComputedStyle(plain).borderTopStyle).toBe('none');
         });
 
-        it('keeps the guide lines while it is edited, and follows a switch of the mode', async () => {
+        it('shows them while it is edited too, and a table with lines has no guide lines at all', async () => {
+            const [stated, plain] = await mount(false);
+            expect(top(stated)).toBe('solid rgb(0, 0, 255)');
+            expect(getComputedStyle(plain).borderTopStyle).toBe('none');
+        });
+
+        it('gives a table from a file the margins of its cells, Word\'s where the file says none', async () => {
             const [stated] = await mount(false);
-            expect(getComputedStyle(stated).borderTopStyle).toBe('dashed');
-            fixture.componentRef.setInput('readOnly', true);
-            fixture.detectChanges();
-            await settle();
-            expect(top(cells()[0])).toBe('solid rgb(0, 0, 255)');
+            expect([getComputedStyle(stated).paddingTop, getComputedStyle(stated).paddingLeft]).toEqual(['0px', '7.2px']);
+            const [own] = await mountWith('<table data-cell-margin-twips="60" data-cell-margin-horizontal-twips="150"><tbody><tr><td><p>x</p></td></tr></tbody></table>');
+            expect([getComputedStyle(own).paddingTop, getComputedStyle(own).paddingLeft]).toEqual(['4px', '10px']);
+        });
+
+        it('keeps the guide lines on a table from a file with no line at all, and a table written here as it was', async () => {
+            const [bare] = await mountWith('<table data-border-eighths="0"><tbody><tr><td data-lines="top:0 right:0 bottom:0 left:0"><p>x</p></td></tr></tbody></table>');
+            expect(getComputedStyle(bare).borderTopStyle).toBe('dashed');
+            const [written] = await mountWith('<table><tbody><tr><td><p>x</p></td></tr></tbody></table>');
+            expect([getComputedStyle(written).borderTopStyle, getComputedStyle(written).paddingTop]).toEqual(['dashed', '6px']);
+        });
+
+        it('draws the table\'s own line on a cell that states none', async () => {
+            const [cell] = await mountWith('<table data-border-eighths="8" data-border-color="FF0000"><tbody><tr><td><p>x</p></td></tr></tbody></table>');
+            expect(top(cell)).toBe('solid rgb(255, 0, 0)');
+        });
+
+        it('spaces a paragraph in a cell as its file says, and writes none of it back', async () => {
+            const [cell] = await mountWith('<table data-cell-margin-twips="0"><tbody><tr><td><p data-shown-spacing="before:120 after:0 line:360:auto">x</p></td></tr></tbody></table>');
+            const p = cell.querySelector('p') as HTMLElement;
+            expect([getComputedStyle(p).marginTop, getComputedStyle(p).marginBottom]).toEqual(['8px', '0px']);
+            expect(p.style.lineHeight).toBe('1.5');
+            const editor = (fixture.componentInstance as unknown as { tiptap: Editor }).tiptap;
+            expect(editor.getHTML()).not.toMatch(/data-shown-spacing|style="[^"]*(margin|padding|border)/);
         });
 
         it('never writes them back', async () => {

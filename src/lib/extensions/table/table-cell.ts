@@ -1,6 +1,7 @@
 import { TableCell } from '@tiptap/extension-table-cell';
 import { TableHeader } from '@tiptap/extension-table-header';
 import { cellLinesAttribute } from './table-lines';
+import { cellOwnFormatAttributes } from './cell-borders';
 
 /**
  * Column-alignment cell extensions. The stock `@tiptap/extension-table-cell` /
@@ -67,13 +68,13 @@ const alignAttribute = () => ({
 /** Stock TableCell + the `align` attribute. */
 export const CmsTableCell = TableCell.extend({
     addAttributes() {
-        return { ...this.parent?.(), ...alignAttribute(), ...cellLinesAttribute() };
+        return { ...this.parent?.(), ...alignAttribute(), ...cellLinesAttribute(), ...cellOwnFormatAttributes() };
     },
 });
 
 /** Stock TableHeader + the `align` attribute (so a header column aligns too). */
 export const CmsTableHeader = TableHeader.extend({
     addAttributes() {
-        return { ...this.parent?.(), ...alignAttribute(), ...cellLinesAttribute() };
+        return { ...this.parent?.(), ...alignAttribute(), ...cellLinesAttribute(), ...cellOwnFormatAttributes() };
     },
 });

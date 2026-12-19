@@ -1,4 +1,4 @@
-import { cellLinesPlugin } from './table-lines';
+import { tableFromFilePlugin } from './table-from-file';
 import { Table } from '@tiptap/extension-table';
 
 /**
@@ -73,11 +73,18 @@ const numberAttribute = (key: string, attribute: string) => ({
  */
 export const CmsTable = Table.extend({
     addProseMirrorPlugins() {
-        return [...(this.parent?.() ?? []), cellLinesPlugin(() => this.editor.isEditable)];
+        return [...(this.parent?.() ?? []), tableFromFilePlugin()];
     },
 
     addAttributes() {
         return {
+            // The table's own borders from a Word file (`data-table-lines`, insideH and insideV too), kept and written back.
+            tableLines: {
+                default: null as string | null,
+                parseHTML: (element: HTMLElement): string | null => element.getAttribute('data-table-lines'),
+                renderHTML: (attrs: Record<string, unknown>): Record<string, string> =>
+                    typeof attrs['tableLines'] === 'string' ? { 'data-table-lines': attrs['tableLines'] } : {},
+            },
             ...this.parent?.(),
             widthTwips: numberAttribute('widthTwips', TABLE_WIDTH_ATTRIBUTE),
             borderEighths: numberAttribute('borderEighths', TABLE_BORDER_ATTRIBUTE),

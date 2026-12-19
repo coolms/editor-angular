@@ -11,6 +11,24 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **A selected picture has its own tools** under the toolbar, as a table has: its width and height in points (the other
+  side follows, so the shape is kept), alt text, and Delete; nothing is drawn without a picture selected.
+
+- **A Word document's table cells take borders and fill from the table menu**: all, outside, inside, none or one side,
+  with Word's widths and a colour, and a cell fill; kept as the cell's own (`data-cell-lines`, `data-shading`) and drawn
+  over what the server resolved. The table's own borders (`data-table-lines`) are kept as they came. Page content's
+  tables offer none of it.
+
+- **A paragraph keeps its own style, spacing and indent from a Word file** (`data-style`, `data-spacing`, `data-indent`),
+  written back as they came and drawn on the page; the drawing is never saved. `paragraph.format` sets them from the
+  toolbar: indent in and out by half an inch (never past the margin, never a list item), line spacing 1.0, 1.15, 1.5
+  or 2.0, and one of the file's paragraph styles.
+
+- **A table from a file looks as its file says, also while it is edited**: its cells have the margins the file states, and
+  Word's (none above and below, 0.19 cm at the sides) where it states none; the cells' own lines are drawn, a cell that
+  states none has none, and the dashed guide lines stay only on a table with no line at all. A paragraph in a cell is
+  spaced as the file shows it (`data-shown-spacing`). None of it is written back; a table written in the editor looks as before.
+
 - The owner of a paged editor can add view controls beside the zoom (`cmsEditorView`), and the menu of a narrow toolbar opens from a chevron: three dots are the page's own menu.
 
 - A document open for reading draws each table cell's own lines where the document states them (`data-lines`), in place of the editor's guide lines. They are never written back.
