@@ -1,6 +1,3 @@
-import { Plugin } from '@tiptap/pm/state';
-import { Decoration, DecorationSet } from '@tiptap/pm/view';
-
 /** A cell's four lines as its document draws them: `top:4:000000:single right:0 bottom:4:auto:single left:0`. */
 export const CELL_LINES_ATTRIBUTE = 'data-lines';
 
@@ -39,21 +36,3 @@ export const cellLinesAttribute = () => ({
         renderHTML: (): Record<string, string> => ({}),
     },
 });
-
-/** Draws the stated lines while the document is read; while it is edited the guide lines stay. */
-export function cellLinesPlugin(editable: () => boolean): Plugin {
-    return new Plugin({
-        props: {
-            decorations: (state) => {
-                if (editable()) return null;
-                const drawn: Decoration[] = [];
-                state.doc.descendants((node, pos) => {
-                    const lines: unknown = node.attrs['lines'];
-                    const style = typeof lines === 'string' ? cellLinesStyle(lines) : null;
-                    if (style !== null) drawn.push(Decoration.node(pos, pos + node.nodeSize, { style }));
-                });
-                return DecorationSet.create(state.doc, drawn);
-            },
-        },
-    });
-}

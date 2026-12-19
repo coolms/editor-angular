@@ -12,6 +12,7 @@ import {
     EditorActionContext, EditorProfileManifest, EditorToolbarNodeManifest,
 } from './editor.types';
 import { TABLE_BUBBLE_MENU_DATA, TableBubbleMenuComponent } from './extensions/table/table-bubble-menu.component';
+import { PICTURE_TOOLS_DATA, PictureToolsComponent, selectedPicture } from './extensions/image/picture-tools.component';
 import { FORM_FIELD_EDIT_EVENT, FormFieldEditEventDetail } from './extensions/form-field/form-field-node-view';
 import { KEPT_REMOVE_EVENT, KeptFragmentGuard, KeptFragmentInlineNode, KeptFragmentNode, type KeptRemoveRequest } from './extensions/kept-fragment/kept-fragment-nodes';
 import { createDragHandle } from './extensions/drag-handle/drag-handle-extension';
@@ -22,6 +23,7 @@ import { InheritedRunValuesExtension, parseInherited, type InheritedRunValues } 
 import { DocumentImageNode } from './extensions/image/document-image-node';
 import { FootnoteReferenceNode } from './extensions/footnote/footnote-reference-node';
 import { SectionBreakNode } from './extensions/page-break/section-break-node';
+import { CmsParagraphFormatExtension } from './extensions/paragraph-format/paragraph-format-extension';
 import { CmsTextAlignExtension } from './extensions/align/text-align-extension';
 // From core, not from the kit: the kit imports this package's editor for
 // its richtext field, so a kit import here would close a cycle and neither
@@ -248,6 +250,20 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
                             }
                         </div>
                     } @else {
+                    @if (paragraphStyles().length > 0) {
+                        <div class="cms-editor__toolbar-group" role="group" aria-label="Paragraph style">
+                            <select class="cms-editor__font" aria-label="Paragraph style" data-test="cms-editor-paragraph-style"
+                                    (change)="setParagraphStyle($any($event.target).value)">
+                                <option value="" [selected]="!paragraphStyle()">No style of its own</option>
+                                @if (paragraphStyle() && !hasParagraphStyle(paragraphStyle())) {
+                                    <option [value]="paragraphStyle()" selected>{{ paragraphStyle() }}</option>
+                                }
+                                @for (style of paragraphStyles(); track style.id) {
+                                    <option [value]="style.id" [selected]="paragraphStyle() === style.id">{{ style.name }}</option>
+                                }
+                            </select>
+                        </div>
+                    }
                     <div class="cms-editor__toolbar-group" role="group" aria-label="Font">
                         <select class="cms-editor__font"
                                 aria-label="Font family"
@@ -300,6 +316,14 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
             @if (tableRow(); as row) {
                 <div class="cms-editor__table-row" role="toolbar" aria-label="Table">
                     <ng-container *ngComponentOutlet="tableMenu; injector: row" />
+                </div>
+            }
+
+            <!-- The picture tools, while a picture is selected: the same row as the table's, so a picture's tools are there
+                 only when there is a picture. -->
+            @if (pictureRow(); as row) {
+                <div class="cms-editor__table-row" role="toolbar" aria-label="Picture" data-test="picture-tools">
+                    <ng-container *ngComponentOutlet="pictureTools; injector: row" />
                 </div>
             }
 
@@ -1713,6 +1737,22 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
     private tiptap: Editor | undefined;
 
     protected readonly tableMenu = TableBubbleMenuComponent;
+    protected readonly pictureTools = PictureToolsComponent;
+    private readonly pictureInjectors = new WeakMap<Editor, Injector>();
+
+    /** The picture tools' injector while a picture of an editable document is selected, else null: the row is drawn exactly then. */
+    protected pictureRow(): Injector | null {
+        this.stateTick();
+        const editor = this.tiptap;
+        if (!editor || this.readOnly() || this.sourceMode() || !editor.isEditable || !this.preserveDocumentFormatting()) return null;
+        if (selectedPicture(editor) === null) return null;
+        let made = this.pictureInjectors.get(editor);
+        if (!made) {
+            made = Injector.create({ providers: [{ provide: PICTURE_TOOLS_DATA, useValue: { editor } }], parent: this.injector });
+            this.pictureInjectors.set(editor, made);
+        }
+        return made;
+    }
 
     /** The table tools' injector per editor, made once: the row is handed the editor it acts on. */
     private readonly tableInjectors = new WeakMap<Editor, Injector>();
@@ -3042,6 +3082,33 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
      */
     protected readonly fontFamilies = signal<readonly string[]>([]);
 
+    /**
+     * The file's own paragraph styles, as the server read them (`paragraphStyles` of the document's read): a select of
+     * them stands before the font where the editor offers fonts. Empty draws none.
+     */
+    readonly paragraphStyles = input<ReadonlyArray<{ readonly id: string; readonly name: string }>>([]);
+
+    /** The paragraph style at the cursor, its id; empty for none. */
+    protected paragraphStyle(): string {
+        this.stateTick();
+        if (!this.tiptap) return '';
+        const { $from } = this.tiptap.state.selection;
+        for (let depth = $from.depth; depth > 0; depth--) {
+            const style = ($from.node(depth).attrs as { paragraphStyle?: string | null }).paragraphStyle;
+            if (style) return style;
+        }
+        return '';
+    }
+
+    protected hasParagraphStyle(id: string): boolean {
+        return this.paragraphStyles().some(style => style.id === id);
+    }
+
+    protected setParagraphStyle(id: string): void {
+        const chain = this.tiptap?.chain().focus() as unknown as Record<string, (value: string | null) => { run: () => boolean }> | undefined;
+        chain?.['setParagraphStyle']?.call(chain, id === '' ? null : id).run();
+    }
+
     /** The mark's attributes at the cursor, recomputed on every selection change. */
     private textStyleAttrs(): Partial<TextStyleAttributes> {
         // Same dependency isActive() takes: without it these read once and then
@@ -3301,6 +3368,8 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                 ? [
                     Underline, DocumentImageNode, FootnoteReferenceNode,
                     SectionBreakNode, CmsTextAlignExtension,
+                    // A paragraph's own style, spacing and indent from the file, kept and written back.
+                    CmsParagraphFormatExtension,
                     // What a run shows where it sets nothing, as the server resolved it.
                     InheritedRunValuesExtension,
                     // What the editor cannot edit, kept as it came: a locked chip, never lost.

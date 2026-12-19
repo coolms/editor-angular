@@ -9,6 +9,7 @@ import {
     setRowRepeatHeader,
     type TableMenuButton,
 } from './table-commands';
+import { setCellBorders, setCellShading, type BorderPreset } from './cell-borders';
 
 /** Data handed to the table tools when the editor draws them. */
 export interface TableBubbleMenuData {
@@ -42,6 +43,30 @@ export const TABLE_BUBBLE_MENU_DATA = new InjectionToken<TableBubbleMenuData>('T
                             <i [class]="'bi ' + btn.icon"></i>
                         </button>
                     }
+                </div>
+            }
+            <!-- A Word document's cells: their borders (which sides, how wide, what colour) and their fill. Only where a
+                 document is edited: page content keeps no borders of its own. -->
+            @if (forDocument) {
+                <div class="tbm__group tbm__group--borders" data-test="table-borders">
+                    <select class="tbm__select" aria-label="Borders" data-test="table-borders-preset"
+                            (change)="applyBorders($any($event.target).value); $any($event.target).value = ''">
+                        <option value="" selected disabled>Borders</option>
+                        @for (preset of PRESETS; track preset.value) { <option [value]="preset.value">{{ preset.label }}</option> }
+                    </select>
+                    <select class="tbm__select" aria-label="Border width" data-test="table-borders-width"
+                            (change)="lineWidth = +$any($event.target).value">
+                        @for (w of WIDTHS; track w.eighths) { <option [value]="w.eighths" [selected]="w.eighths === lineWidth">{{ w.label }}</option> }
+                    </select>
+                    <input class="tbm__color" type="color" aria-label="Border colour" data-test="table-borders-colour"
+                           [value]="'#' + lineColour" (change)="lineColour = $any($event.target).value.slice(1).toUpperCase()" />
+                    <label class="tbm__label" title="Cell shading">
+                        <i class="bi bi-paint-bucket" aria-hidden="true"></i>
+                        <input class="tbm__color" type="color" aria-label="Cell shading" data-test="table-shading"
+                               value="#FFFF00" (change)="applyShading($any($event.target).value.slice(1))" />
+                    </label>
+                    <button type="button" class="tbm__btn" title="No shading" aria-label="No shading" data-test="table-shading-none"
+                            (click)="applyShading(null)"><i class="bi bi-slash-circle" aria-hidden="true"></i></button>
                 </div>
             }
             <!-- A height is a NUMBER, so it cannot be one of the icon buttons
@@ -88,6 +113,9 @@ export const TABLE_BUBBLE_MENU_DATA = new InjectionToken<TableBubbleMenuData>('T
             border-right: 1px solid var(--cms-border);
         }
         .tbm__group:last-child { border-right: none; }
+        .tbm__group--borders { align-items: center; gap: 4px; }
+        .tbm__select { height: 28px; font: inherit; font-size: .8125rem; border: 1px solid var(--cms-border); border-radius: var(--cms-radius, 6px); background: var(--cms-surface); color: var(--cms-text-body); }
+        .tbm__color { width: 28px; height: 28px; padding: 0; border: 1px solid var(--cms-border); border-radius: var(--cms-radius, 6px); background: none; cursor: pointer; }
         .tbm__btn {
             display: inline-flex;
             align-items: center;
@@ -133,6 +161,30 @@ export const TABLE_BUBBLE_MENU_DATA = new InjectionToken<TableBubbleMenuData>('T
 export class TableBubbleMenuComponent {
     private readonly data = inject(TABLE_BUBBLE_MENU_DATA);
     readonly groups = TABLE_MENU_GROUPS;
+
+    /** Whether a document is edited here (its paragraph format is kept): only then do cells keep borders and fill. */
+    protected readonly forDocument = this.data.editor.extensionManager.extensions.some(e => e.name === 'cmsParagraphFormat');
+    protected readonly PRESETS: readonly { value: BorderPreset; label: string }[] = [
+        { value: 'all', label: 'All borders' }, { value: 'outside', label: 'Outside borders' }, { value: 'inside', label: 'Inside borders' },
+        { value: 'none', label: 'No borders' }, { value: 'top', label: 'Top border' }, { value: 'right', label: 'Right border' },
+        { value: 'bottom', label: 'Bottom border' }, { value: 'left', label: 'Left border' },
+    ];
+    /** Word's widths, in eighths of a point. */
+    protected readonly WIDTHS: readonly { eighths: number; label: string }[] = [
+        { eighths: 2, label: '1/4 pt' }, { eighths: 4, label: '1/2 pt' }, { eighths: 6, label: '3/4 pt' }, { eighths: 8, label: '1 pt' },
+        { eighths: 12, label: '1 1/2 pt' }, { eighths: 18, label: '2 1/4 pt' }, { eighths: 24, label: '3 pt' },
+    ];
+    protected lineWidth = 4;
+    protected lineColour = '000000';
+
+    protected applyBorders(preset: string): void {
+        if (!this.PRESETS.some(p => p.value === preset)) return;
+        setCellBorders(this.data.editor, preset as BorderPreset, { eighths: this.lineWidth, color: this.lineColour, kind: 'single' });
+    }
+
+    protected applyShading(colour: string | null): void {
+        setCellShading(this.data.editor, colour === null ? null : colour.toUpperCase());
+    }
 
     /**
      * Said in the tooltip rather than left to be discovered: a stated height is
