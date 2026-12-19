@@ -11,6 +11,8 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+## 2.0.0-alpha.7 (2026-12-19)
+
 - **A selected picture has its own tools** under the toolbar, as a table has: its width and height in points (the other
   side follows, so the shape is kept), alt text, and Delete; nothing is drawn without a picture selected.
 
