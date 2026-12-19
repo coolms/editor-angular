@@ -11,6 +11,9 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- 2.0.0-alpha.7 was tagged but never published; this version carries all of it. A line with no colour of its own is
+  drawn black, as before.
+
 ## 2.0.0-alpha.7 (2026-12-19)
 
 - **A selected picture has its own tools** under the toolbar, as a table has: its width and height in points (the other

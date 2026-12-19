@@ -23,7 +23,7 @@ export function cellLinesStyle(value: string): string | null {
         if (eighths > 0 && match[3] === undefined) return null;
         drawn.push(eighths === 0
             ? `border-${side}: none`
-            : `border-${side}: max(1px, ${eighths / 8}pt) ${KINDS[match[4]] ?? 'solid'} ${match[3].toLowerCase() === 'auto' ? '#000' : '#' + match[3]}`);
+            : `border-${side}: max(1px, ${eighths / 8}pt) ${KINDS[match[4]] ?? 'solid'} ${match[3].toLowerCase() === 'auto' ? 'black' : '#' + match[3]}`);
     }
     return drawn.join('; ');
 }
