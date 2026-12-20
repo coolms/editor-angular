@@ -28,7 +28,7 @@ export class ParagraphFormatHandler implements EditorActionHandler {
         }
         if ('style' in params) {
             const style = params['style'];
-            if (style === null || (typeof style === 'string' && /^[A-Za-z0-9_-]{1,64}$/.test(style))) call('setParagraphStyle', style);
+            if (style === null || (typeof style === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(style))) call('setParagraphStyle', style);
         }
     }
 }

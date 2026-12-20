@@ -11,6 +11,9 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **A paragraph style id may hold a dot** (`Heading1.Char`), as the server reads a file's styles; `paragraph.format`
+  still refuses anything else (a space, a quote).
+
 - **A floating table from a Word file is drawn beside the text** (`data-float`, its `w:tblpPr`): left or right in the
   column by its offset or alignment, moved by its offset from the text, with the clear space text keeps; the page
   layout is handed the same float on the paragraph after it, so pages break where it is drawn. A table placed from the
