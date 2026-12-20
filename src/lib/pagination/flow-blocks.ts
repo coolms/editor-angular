@@ -1,7 +1,9 @@
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type {
-    BlockStyle, BorderSide, BorderStyle, FlowBlock, FlowItem, FlowTable, FlowTableCell, FlowTableRow, TextSpan,
+    BlockStyle, BorderSide, BorderStyle, FlowBlock, FlowFloatingTable, FlowItem, FlowTable, FlowTableCell, FlowTableRow, TextSpan,
 } from '@coolms/document-engine';
+import { flowFloatOf, readTableFloat, type FloatPage, type TableFloat } from '../extensions/table/table-float';
+import { tableWidthPx } from '../extensions/table/table-float-plugin';
 
 import { PAGE_BREAK_NODE_NAME } from '../extensions/page-break/page-break-node';
 
@@ -102,6 +104,8 @@ export interface BlockBox {
 export interface FlowOptions {
     /** The writing width, for tables whose columns declare no width. */
     readonly contentWidthPx: number;
+    /** The page, where floating tables are drawn beside the text; without it they are read in the text. */
+    readonly floatPage?: FloatPage;
     /**
      * A cell's padding on ONE side, MEASURED from a real cell rather than
      * copied from the stylesheet.
@@ -216,6 +220,8 @@ export interface FlowOptions {
 export function flowBlocksFromDoc(doc: ProseMirrorNode, options: FlowOptions): FlowItem[] {
     const items: FlowItem[] = [];
     let pageBreakPending = false;
+    // Floating tables wait for the paragraph that follows them, which they are anchored to (as Word anchors them).
+    let floating: FlowFloatingTable[] = [];
 
     doc.forEach((node, offset) => {
         if (PAGE_BREAK_NODE_NAME === node.type.name) {
@@ -226,17 +232,53 @@ export function flowBlocksFromDoc(doc: ProseMirrorNode, options: FlowOptions): F
             return;
         }
 
+        const float = floatOf(node, options);
+        if (float !== null) {
+            const table = readTable(node, offset, options);
+            const widthPx = tableWidthPx(node);
+            floating.push(flowFloatOf(float, table, widthPx, options.measureHeightAt(offset) ?? 0, options.floatPage!));
+            return;
+        }
+
         const produced = readNode(node, offset, options, 0);
         const first = produced.at(0);
         if (undefined !== first && pageBreakPending) {
             produced[0] = { ...first, pageBreakBefore: true };
+        }
+        if (floating.length > 0) {
+            const anchor = produced.findIndex((item) => !isFlowTableItem(item));
+            if (anchor >= 0) {
+                const block = produced[anchor] as FlowBlock;
+                produced[anchor] = { ...block, floats: [...(block.floats ?? []), ...floating] };
+                floating = [];
+            }
         }
 
         items.push(...produced);
         pageBreakPending = false;
     });
 
+    // Floating tables after the last paragraph ride on the last one there is.
+    if (floating.length > 0) {
+        for (let i = items.length - 1; i >= 0; i--) {
+            const item = items[i]!;
+            if (isFlowTableItem(item)) continue;
+            items[i] = { ...item, floats: [...(item.floats ?? []), ...floating] };
+            break;
+        }
+    }
+
     return items;
+}
+
+/** A table's placement where it floats in this layout: only with a page, and only where its file places it. */
+function floatOf(node: ProseMirrorNode, options: Pick<FlowOptions, 'floatPage'>): TableFloat | null {
+    return options.floatPage !== undefined && TABLE_NODE === node.type.name ? readTableFloat(node.attrs['float']) : null;
+}
+
+/** Whether a flow item is a table rather than a block of text. */
+function isFlowTableItem(item: FlowItem): item is FlowTable {
+    return 'rows' in item;
 }
 
 /**
@@ -660,6 +702,10 @@ function atRow<T>(
 
     doc.forEach((node, offset) => {
         if (PAGE_BREAK_NODE_NAME === node.type.name) {
+            return;
+        }
+        // A floating table is no flow item of its own (it rides on the paragraph after it), so it is not counted.
+        if (readTableFloat(node.attrs['float']) !== null && TABLE_NODE === node.type.name) {
             return;
         }
 

@@ -11,6 +11,11 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **A floating table from a Word file is drawn beside the text** (`data-float`, its `w:tblpPr`): left or right in the
+  column by its offset or alignment, moved by its offset from the text, with the clear space text keeps; the page
+  layout is handed the same float on the paragraph after it, so pages break where it is drawn. A table placed from the
+  margin or the page is drawn at its place in the text for now.
+
 - **A table row is never laid out shorter than it is drawn, and moves to the next page whole**: its stated height stays
   a floor, and so does the height the browser drew (large text, spacing in a cell); each row is marked `cantSplit` for
   the layout (a row taller than a page still breaks), so none sits in the gap between pages.

@@ -41,6 +41,7 @@ import { EditorExtensionRegistry } from './registry/editor-extension-registry';
 import { uniqueByName } from './registry/unique-by-name';
 import type { BorderStyle, FontCatalogue } from '@coolms/document-engine';
 import { faceIsLoaded, loadDocumentFonts, loadFontManifest } from './pagination/document-fonts';
+import { tableFloatPageKey } from './extensions/table/table-float-plugin';
 import { flowBlocksFromDoc, fontFamiliesIn, rowPositionOf, type BlockBox } from './pagination/flow-blocks';
 import {
     createPagination, gapHeightHost, lineBoxesFrom, lineBoxKey, paginationKey,
@@ -2425,8 +2426,11 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
 
         // Kept, not inlined into paginateFlow: a gap that opens a page inside a
         // table is a spacer ROW, and it has to span the table's grid.
+        // The page the floating tables are drawn on and laid out on: the same numbers for both.
+        const floatPage = { widthPx, marginLeftPx: marginPx.left, marginRightPx: marginPx.right };
         const items = flowBlocksFromDoc(editor.state.doc, {
                 contentWidthPx: widthPx - marginPx.left - marginPx.right,
+                floatPage,
                 ...this.measureBoxes(surface),
                 faceIsLoaded,
                 // The browser has already laid these out; asking it is both
@@ -2574,6 +2578,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             editor.state.tr
                 .setMeta(paginationKey, gaps)
                 .setMeta(lineBoxKey, lineBoxesFrom(items, pagination.pages))
+                .setMeta(tableFloatPageKey, floatPage)
                 .setMeta('addToHistory', false),
         );
 
