@@ -41,7 +41,8 @@ import { EditorExtensionRegistry } from './registry/editor-extension-registry';
 import { uniqueByName } from './registry/unique-by-name';
 import type { BorderStyle, FontCatalogue } from '@coolms/document-engine';
 import { faceIsLoaded, loadDocumentFonts, loadFontManifest } from './pagination/document-fonts';
-import { flowBlocksFromDoc, fontFamiliesIn, rowPositionOf, type BlockBox } from './pagination/flow-blocks';
+import { cellEndsOf, flowBlocksFromDoc, fontFamiliesIn, rowPositionOf, type BlockBox } from './pagination/flow-blocks';
+import { splitRowGaps } from './pagination/split-rows';
 import {
     createPagination, gapHeightHost, lineBoxesFrom, lineBoxKey, paginationKey,
     type PageGap,
@@ -91,6 +92,26 @@ const SHEET_GUTTER_PX = 32;
 
 /** Workspace visible between two sheets -- the gap that makes them two. */
 const SHEET_GAP_PX = 24;
+
+/**
+ * An element's drawn height without the gaps of a row split across a page. A row holding them is as tall as its
+ * tallest cell's CONTENT: each cell's own height less the gaps inside it. Counting the gaps would make the row taller
+ * with each pass. Anything else is its height as drawn.
+ */
+export function drawnHeightWithoutCellGaps(node: HTMLElement): number {
+    const height = node.getBoundingClientRect().height;
+    if ('TR' !== node.tagName || null === node.querySelector('.cms-page-gap--cell')) return height;
+
+    let tallest = 0;
+    for (const cell of Array.from(node.children)) {
+        if (!(cell instanceof HTMLElement)) continue;
+        const gaps = Array.from(cell.querySelectorAll<HTMLElement>('.cms-page-gap--cell'))
+            .reduce((sum, gap) => sum + gap.getBoundingClientRect().height, 0);
+        tallest = Math.max(tallest, cell.getBoundingClientRect().height - gaps);
+    }
+
+    return tallest;
+}
 
 /**
  * The paged canvas writes in the DOCUMENT's font, not the interface's.
@@ -821,6 +842,20 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
         .cms-editor--paged .cms-editor__mount .ProseMirror div.cms-page-gap {
             display: block;
             width: 100%;
+        }
+        /* One cell's part of a row split across the page. Clear down to the foot of the text area, where the cell's
+         * borders go on; then paper over the bottom margin, the desk between the sheets and paper over the next top
+         * margin, wide enough to cover the cell's padding and borders on both sides. NO BACKTICKS IN HERE. */
+        .cms-editor--paged .cms-editor__mount .ProseMirror div.cms-page-gap--cell {
+            width: auto;
+            margin: 0 calc(-1 * var(--cms-cell-pad-x, 8px) - 2px);
+            background: linear-gradient(to bottom,
+                transparent 0, transparent var(--cms-gap-body),
+                var(--cms-paper) var(--cms-gap-body), var(--cms-paper) calc(var(--cms-gap-body) + var(--cms-gap-foot)),
+                var(--cms-desk) calc(var(--cms-gap-body) + var(--cms-gap-foot)), var(--cms-desk) calc(100% - var(--cms-gap-head)),
+                var(--cms-paper) calc(100% - var(--cms-gap-head)), var(--cms-paper) 100%);
+            position: relative;
+            z-index: 1;
         }
         /* Inside a table the gap is a ROW, and its height lives on the cell.
          * The cell has to lose everything an authored cell has -- the dashed
@@ -2445,7 +2480,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                     const node = editor.view.nodeDOM(pos);
                     if (!(node instanceof HTMLElement)) return null;
 
-                    return node.getBoundingClientRect().height / zoom;
+                    return drawnHeightWithoutCellGaps(node) / zoom;
                 },
                 //  NOT divided by the zoom, unlike the rect above, and the
                 // contrast is deliberate. Measured at zoom 0.982: a paragraph's
@@ -2546,6 +2581,23 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             // by the parser, and a block inside one CELL grows that cell alone
             // and tears the row in half across the seam.
             const table = undefined === start.rowIndex ? undefined : items[start.blockIndex];
+            // A row the engine split across this page: drawn split, one gap in each cell.
+            if (undefined !== table && isFlowTable(table)) {
+                const split = splitRowGaps({
+                    pages: pagination.pages,
+                    start,
+                    table,
+                    cellEnds: cellEndsOf(editor.state.doc, start.blockIndex, start.rowIndex ?? -1),
+                    pageHeightPx: pagePx,
+                    marginTopPx: marginPx.top,
+                    marginBottomPx: marginPx.bottom,
+                    sheetGapPx: SHEET_GAP_PX,
+                });
+                if (null !== split) {
+                    gaps.push(...split);
+                    continue;
+                }
+            }
             const at = undefined === start.rowIndex
                 ? start.at
                 : rowPositionOf(editor.state.doc, start.blockIndex, start.rowIndex);
@@ -2947,8 +2999,24 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             // be in layout px too.
             const zoom = Number.parseFloat(getComputedStyle(surface).zoom) || 1;
             const surfaceTop = surface.getBoundingClientRect().top;
-            const actual  = (elements[0].getBoundingClientRect().bottom - surfaceTop) / zoom;
             const desired = page * this.pagePitchPx + this.pageMarginTopPx;
+
+            // A split row's cells each end their text at their own height, so each gap is brought to the line alone.
+            if (elements.every((element) => element.classList.contains('cms-page-gap--cell'))) {
+                const pageGaps = corrected.filter((gap) => gap.page === page);
+                elements.forEach((element, index) => {
+                    const delta = desired - (element.getBoundingClientRect().bottom - surfaceTop) / zoom;
+                    if (Math.abs(delta) < 0.5) return;
+                    const height = Math.max(0, parseFloat(element.style.height) + delta);
+                    element.style.height = height + 'px';
+                    const gap = pageGaps[index];
+                    if (undefined !== gap) gap.heightPx = height;
+                    changed = true;
+                });
+                continue;
+            }
+
+            const actual  = (elements[0].getBoundingClientRect().bottom - surfaceTop) / zoom;
             const delta   = desired - actual;
 
             // Sub-pixel drift is not worth a second render.

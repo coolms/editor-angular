@@ -27,6 +27,9 @@ import { TableRow } from '@tiptap/extension-table-row';
 /** The attribute a repeating header row carries. Mirrors `TableMapper::ROW_REPEAT_ATTRIBUTE`. */
 export const REPEAT_HEADER_ATTRIBUTE = 'data-repeat-header';
 
+/** The attribute a row that must not break across a page carries (`w:cantSplit`), as the server writes it. */
+export const CANT_SPLIT_ATTRIBUTE = 'data-cant-split';
+
 export const CmsTableRow = TableRow.extend({
     addAttributes() {
         return {
@@ -53,6 +56,17 @@ export const CmsTableRow = TableRow.extend({
                 parseHTML: (element: HTMLElement): boolean => element.hasAttribute(REPEAT_HEADER_ATTRIBUTE),
                 renderHTML: (attrs: Record<string, unknown>): Record<string, string> =>
                     (true === attrs['repeatHeader'] ? { [REPEAT_HEADER_ATTRIBUTE]: '' } : {}),
+            },
+            /**
+             * `w:cantSplit` -- the row moves whole to the next page rather than breaking across it, as Word does. A row
+             * without it may break between its lines. A boolean attribute, like `repeatHeader`: its presence is the fact.
+             */
+            cantSplit: {
+                default: false,
+                keepOnSplit: true,
+                parseHTML: (element: HTMLElement): boolean => element.hasAttribute(CANT_SPLIT_ATTRIBUTE),
+                renderHTML: (attrs: Record<string, unknown>): Record<string, string> =>
+                    (true === attrs['cantSplit'] ? { [CANT_SPLIT_ATTRIBUTE]: '' } : {}),
             },
             height: {
                 default: null as number | null,

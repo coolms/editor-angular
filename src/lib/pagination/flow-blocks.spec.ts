@@ -29,7 +29,7 @@ describe('flowBlocksFromDoc', () => {
             table: { group: 'block', content: 'tableRow+' },
             tableRow: {
                 content: 'tableCell+',
-                attrs: { height: { default: null }, repeatHeader: { default: false } },
+                attrs: { height: { default: null }, repeatHeader: { default: false }, cantSplit: { default: false } },
             },
             tableCell: { content: 'block+' },
             // Produces no flow item, which is what makes the document's child
@@ -208,8 +208,18 @@ describe('flowBlocksFromDoc', () => {
         if (undefined === item || !isFlowTable(item)) throw new Error('expected a table');
         expect(item.rows[0]?.heightPx).toBe(80);
         expect(item.rows[1]?.heightPx).toBe(40);
-        // The editor draws each row whole, so the layout is told to move it whole.
-        expect(item.rows.map((row) => row.cantSplit)).toEqual([true, true]);
+    });
+
+    it('tells the layout which rows must move whole: those marked w:cantSplit, and no other', () => {
+        const doc = schema.node('doc', null, [
+            schema.node('table', null, [
+                schema.node('tableRow', { cantSplit: true }, [schema.node('tableCell', null, [paragraph('Kept whole')])]),
+                schema.node('tableRow', null, [schema.node('tableCell', null, [paragraph('May break')])]),
+            ]),
+        ]);
+        const [item] = flowBlocksFromDoc(doc, options());
+        if (undefined === item || !isFlowTable(item)) throw new Error('expected a table');
+        expect(item.rows.map((row) => row.cantSplit)).toEqual([true, false]);
     });
 
     /**

@@ -11,9 +11,11 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
-- **A table row is never laid out shorter than it is drawn, and moves to the next page whole**: its stated height stays
-  a floor, and so does the height the browser drew (large text, spacing in a cell); each row is marked `cantSplit` for
-  the layout (a row taller than a page still breaks), so none sits in the gap between pages.
+- **A table row breaks across a page as in Word**: a row marked `w:cantSplit` (`data-cant-split`, kept through a save)
+  moves to the next page whole; any other may break between its lines, drawn split with a gap in each cell that covers
+  the margins and the space between the sheets. Its stated height stays a floor, and so does the height the browser
+  drew (large text, spacing in a cell), so no row sits in the gap between pages. A header row is not yet drawn again
+  above the part of a row continued on a new page.
 
 ## 2.0.0-alpha.8 (2026-12-19)
 

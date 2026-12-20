@@ -342,6 +342,17 @@ describe('the document vocabulary through the editor schema', () => {
         expect(out).toContain('<td');
     });
 
+    /** A row that must not break across a page keeps the mark through a save; the others gain none. */
+    it('keeps a row that must not break across a page', () => {
+        const out = roundTrip(
+            '<table><tbody><tr data-cant-split><td colwidth="600"><p>Whole</p></td></tr>'
+            + '<tr><td colwidth="600"><p>May break</p></td></tr></tbody></table>',
+        );
+
+        expect(out.match(/data-cant-split/g)?.length).toBe(1);
+        expect(out.indexOf('data-cant-split')).toBeLessThan(out.indexOf('Whole'));
+    });
+
     /**
      * The two facts are separate, and this is the case that proves it: a
      * row-label column is header cells in rows that do not repeat. Fusing them

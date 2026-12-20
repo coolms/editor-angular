@@ -578,7 +578,7 @@ function readTable(node: ProseMirrorNode, offset: number, options: FlowOptions):
         // and the .docx where the stated one does -- the two disagreeing about
         // the same table, which is the whole thing a paged editor exists to
         // prevent.
-        const attrs = rowNode.attrs as { height?: number | null; repeatHeader?: boolean };
+        const attrs = rowNode.attrs as { height?: number | null; repeatHeader?: boolean; cantSplit?: boolean };
         // A stated height is a FLOOR (Word's atLeast): large text, spacing in a cell or a picture makes the row taller.
         // The row as the browser drew it is the other floor, so the engine never counts a row shorter than it shows
         // and a row that does not fit moves whole to the next page, never into the gap between them.
@@ -594,9 +594,9 @@ function readTable(node: ProseMirrorNode, offset: number, options: FlowOptions):
  // nothing wrote `w:tblHeader` until a later fix. Sending the author's
             // real answer is what makes the two agree.
             repeatHeader: true === attrs.repeatHeader,
-            // The editor draws a row whole, never half on one page and half on the next, so the layout moves it whole
-            // (a row taller than a whole page still breaks: no page could hold it).
-            cantSplit: true,
+            // As Word: a row marked `w:cantSplit` moves whole to the next page, any other may break between its lines
+            // (a row taller than a whole page breaks anyway: no page could hold it).
+            cantSplit: true === attrs.cantSplit,
             ...('number' === typeof height && height > 0 ? { heightPx: height * PX_PER_POINT } : {}),
         });
     });
@@ -640,6 +640,18 @@ function readTable(node: ProseMirrorNode, offset: number, options: FlowOptions):
  */
 export function rowPositionOf(doc: ProseMirrorNode, blockIndex: number, rowIndex: number): number | null {
     return atRow(doc, blockIndex, rowIndex, (_rowNode, rowStart) => rowStart);
+}
+
+/**
+ * Where each cell of one table row ends its content: the position just inside the cell, after its last block, where a
+ * gap goes for a cell whose text all fits on the page a split row starts on. Empty when the row is gone.
+ */
+export function cellEndsOf(doc: ProseMirrorNode, blockIndex: number, rowIndex: number): number[] {
+    return atRow(doc, blockIndex, rowIndex, (rowNode, rowStart) => {
+        const ends: number[] = [];
+        rowNode.forEach((cell, offset) => { ends.push(rowStart + 1 + offset + cell.nodeSize - 1); });
+        return ends;
+    }) ?? [];
 }
 
 /**

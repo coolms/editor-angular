@@ -46,6 +46,12 @@ export interface PageGap {
      * the rest of the gap. The view builds the row from it.
      */
     readonly headerRows?: readonly string[];
+    /**
+     * Set when the gap is drawn INSIDE a cell, as one of the gaps of a row split across the page: how far it runs on
+     * the page it ends before the text area stops (its cell's borders go on there), then the bottom margin and the
+     * next page's top margin, which it covers. The space between the sheets is the rest of its height.
+     */
+    readonly cell?: { readonly bodyPx: number; readonly footPx: number; readonly headPx: number };
 }
 
 export const paginationKey = new PluginKey<PageGap[]>('coolmsPagination');
@@ -375,6 +381,18 @@ export function pageGapElement(gap: PageGap): HTMLElement {
     element.className = 'cms-page-gap';
     element.setAttribute('aria-hidden', 'true');
     element.dataset['page'] = String(gap.page);
+
+    if (undefined !== gap.cell) {
+        // One cell's part of a split row: a block in the cell, painted as what lies behind it below the text area
+        // (paper, the desk, paper) so the cell's borders do not run through the margins and the space between sheets.
+        element.classList.add('cms-page-gap--cell');
+        element.style.height = `${gap.heightPx}px`;
+        element.style.setProperty('--cms-gap-body', `${gap.cell.bodyPx}px`);
+        element.style.setProperty('--cms-gap-foot', `${gap.cell.footPx}px`);
+        element.style.setProperty('--cms-gap-head', `${gap.cell.headPx}px`);
+
+        return element;
+    }
 
     if (undefined === gap.columns) {
         element.style.height = `${gap.heightPx}px`;
