@@ -43,6 +43,7 @@ import type { BorderStyle, FontCatalogue } from '@coolms/document-engine';
 import { faceIsLoaded, loadDocumentFonts, loadFontManifest } from './pagination/document-fonts';
 import { tableFloatPageKey } from './extensions/table/table-float-plugin';
 import { flowBlocksFromDoc, fontFamiliesIn, rowPositionOf, type BlockBox } from './pagination/flow-blocks';
+import { atFullSize } from './pagination/measure-at-full-size';
 import {
     createPagination, gapHeightHost, lineBoxesFrom, lineBoxKey, paginationKey,
     type PageGap,
@@ -2428,7 +2429,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         // table is a spacer ROW, and it has to span the table's grid.
         // The page the floating tables are drawn on and laid out on: the same numbers for both.
         const floatPage = { widthPx, marginLeftPx: marginPx.left, marginRightPx: marginPx.right };
-        const items = flowBlocksFromDoc(editor.state.doc, {
+        const items = atFullSize(surface, zoom, () => flowBlocksFromDoc(editor.state.doc, {
                 contentWidthPx: widthPx - marginPx.left - marginPx.right,
                 floatPage,
                 ...this.measureBoxes(surface),
@@ -2436,28 +2437,18 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                 // The browser has already laid these out; asking it is both
                 // exact and cheaper than modelling what it did.
                 //
-                //  DIVIDED BY THE ZOOM, and this is the whole of defect
- // `getBoundingClientRect()` reports the VISUAL box, so
-                // CSS `zoom` scales it -- while `pagePx` above comes from an
-                // unzoomed probe. At 100% the two agree and everything is fine;
-                // at 77% every block measures 77% of its real height while the
-                // page is still full size, so the paginator believes far more
-                // fits than does and places the following pages' content at the
-                // wrong offsets. The reported symptom was text sliding down the
-                // second and third pages as the author zoomed out.
+                // Read at full size (atFullSize, above): the visual box
+                // getBoundingClientRect() reports is then the real one, and agrees
+                // with `pagePx`, which comes from an unzoomed probe.
                 measureHeightAt: (pos: number): number | null => {
                     const node = editor.view.nodeDOM(pos);
                     if (!(node instanceof HTMLElement)) return null;
 
-                    return node.getBoundingClientRect().height / zoom;
+                    return node.getBoundingClientRect().height;
                 },
-                //  NOT divided by the zoom, unlike the rect above, and the
-                // contrast is deliberate. Measured at zoom 0.982: a paragraph's
-                // `margin-bottom` read 10.9969px, which is .75em of the
-                // UNZOOMED 14.6625px body size -- `getComputedStyle` resolves
-                // lengths before the zoom is applied, where
-                // `getBoundingClientRect()` reports after it. Dividing here
- // would re-introduce it with the sign flipped.
+                // Computed lengths are read before any zoom applies (measured at
+                // zoom 0.982: a paragraph's margin-bottom read 10.9969px, .75em of
+                // the unzoomed 14.6625px body size), so they need nothing either.
                 measureBoxAt: (pos: number): BlockBox | null => {
                     const node = editor.view.nodeDOM(pos);
                     if (!(node instanceof HTMLElement)) return null;
@@ -2488,7 +2479,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                         spaceAfterPx: px(computed.marginBottom),
                     };
                 },
-            });
+            }));
 
         // Before the layout, not after: a family that arrives later re-runs
         // this, and a family that never arrives leaves the base one measuring

@@ -11,6 +11,8 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **The pages break at the same rows at every zoom**: the page is measured at full size whatever zoom it is shown at. Measured at the shown zoom, a long table came out a page longer at 50% and 75%, from the small size rounding each line to whole pixels.
+
 - **A paragraph style id may hold a dot** (`Heading1.Char`), as the server reads a file's styles; `paragraph.format`
   still refuses anything else (a space, a quote).
 
