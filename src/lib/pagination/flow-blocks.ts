@@ -579,7 +579,12 @@ function readTable(node: ProseMirrorNode, offset: number, options: FlowOptions):
         // the same table, which is the whole thing a paged editor exists to
         // prevent.
         const attrs = rowNode.attrs as { height?: number | null; repeatHeader?: boolean };
-        const height = attrs.height;
+        // A stated height is a FLOOR (Word's atLeast): large text, spacing in a cell or a picture makes the row taller.
+        // The row as the browser drew it is the other floor, so the engine never counts a row shorter than it shows
+        // and a row that does not fit moves whole to the next page, never into the gap between them.
+        const stated = 'number' === typeof attrs.height && attrs.height > 0 ? attrs.height * PX_PER_POINT : 0;
+        const drawn = options.measureHeightAt(offset + 1 + rowOffset) ?? 0;
+        const height = Math.max(stated, drawn) / PX_PER_POINT;
         rows.push({
             cells,
             //  Stated, not derived from the cells being `<th>`. The engine
@@ -589,6 +594,9 @@ function readTable(node: ProseMirrorNode, offset: number, options: FlowOptions):
  // nothing wrote `w:tblHeader` until a later fix. Sending the author's
             // real answer is what makes the two agree.
             repeatHeader: true === attrs.repeatHeader,
+            // The editor draws a row whole, never half on one page and half on the next, so the layout moves it whole
+            // (a row taller than a whole page still breaks: no page could hold it).
+            cantSplit: true,
             ...('number' === typeof height && height > 0 ? { heightPx: height * PX_PER_POINT } : {}),
         });
     });
