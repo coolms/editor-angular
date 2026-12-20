@@ -1,3 +1,5 @@
+import { tableFloatAttribute } from './table-float';
+import { tableFloatPlugin } from './table-float-plugin';
 import { tableFromFilePlugin } from './table-from-file';
 import { Table } from '@tiptap/extension-table';
 
@@ -73,7 +75,7 @@ const numberAttribute = (key: string, attribute: string) => ({
  */
 export const CmsTable = Table.extend({
     addProseMirrorPlugins() {
-        return [...(this.parent?.() ?? []), tableFromFilePlugin()];
+        return [...(this.parent?.() ?? []), tableFromFilePlugin(), tableFloatPlugin()];
     },
 
     addAttributes() {
@@ -86,6 +88,7 @@ export const CmsTable = Table.extend({
                     typeof attrs['tableLines'] === 'string' ? { 'data-table-lines': attrs['tableLines'] } : {},
             },
             ...this.parent?.(),
+            ...tableFloatAttribute(),
             widthTwips: numberAttribute('widthTwips', TABLE_WIDTH_ATTRIBUTE),
             borderEighths: numberAttribute('borderEighths', TABLE_BORDER_ATTRIBUTE),
             cellMarginTwips: numberAttribute('cellMarginTwips', TABLE_CELL_MARGIN_ATTRIBUTE),

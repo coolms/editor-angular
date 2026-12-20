@@ -26,7 +26,7 @@ describe('flowBlocksFromDoc', () => {
             // Enough of a table to exercise the row-height seam. Named exactly
             // as the editor's nodes are, because the mapper dispatches on those
             // names and a spec that renamed them would prove nothing.
-            table: { group: 'block', content: 'tableRow+' },
+            table: { group: 'block', content: 'tableRow+', attrs: { float: { default: null } } },
             tableRow: {
                 content: 'tableCell+',
                 attrs: { height: { default: null }, repeatHeader: { default: false } },
@@ -297,6 +297,47 @@ describe('flowBlocksFromDoc', () => {
      * a spacer ROW -- and what `view.nodeDOM()` answers the row's own `<tr>`
      * for, which is how a repeated header gets cloned.
      */
+    describe('floating tables', () => {
+        const PAGE = { widthPx: 794, marginLeftPx: 48, marginRightPx: 48 };
+        const table = (float: string | null, text: string): ProseMirrorNode => schema.node('table', { float }, [
+            schema.node('tableRow', null, [schema.node('tableCell', null, [paragraph(text)])]),
+        ]);
+
+        it('a floating table is no item of its own: it rides on the paragraph after it, as Word anchors it', () => {
+            const doc = schema.node('doc', null, [
+                paragraph('Before'), table('h:margin v:text y:0', 'Floats'), paragraph('Anchor'), table(null, 'In the text'),
+            ]);
+            const items = flowBlocksFromDoc(doc, { ...options(), floatPage: PAGE });
+            expect(items.map((item) => (isFlowTable(item) ? 'table' : 'block'))).toEqual(['block', 'block', 'table']);
+            expect(blockAt(items, 0).floats, 'not on the paragraph before').toBeUndefined();
+            const floats = blockAt(items, 1).floats ?? [];
+            expect(floats.length).toBe(1);
+            expect(floats[0]!.horizontal).toEqual({ relativeTo: 'column', offsetPx: 0 });
+            expect(floats[0]!.table.rows.length).toBe(1);
+        });
+
+        it('without a page, a floating table is read in the text, as before', () => {
+            const doc = schema.node('doc', null, [table('h:margin v:text y:0', 'Floats'), paragraph('Anchor')]);
+            expect(flowBlocksFromDoc(doc, options()).map((item) => (isFlowTable(item) ? 'table' : 'block'))).toEqual(['table', 'block']);
+        });
+
+        it('a floating table after the last paragraph rides on the last paragraph there is', () => {
+            const doc = schema.node('doc', null, [paragraph('Last'), table('h:margin v:text y:0', 'Floats')]);
+            const items = flowBlocksFromDoc(doc, { ...options(), floatPage: PAGE });
+            expect(items.length).toBe(1);
+            expect(blockAt(items, 0).floats?.length).toBe(1);
+        });
+
+        it('rows are counted past a floating table, as the flow counts its items', () => {
+            const doc = schema.node('doc', null, [table('h:margin v:text y:0', 'Floats'), paragraph('Anchor'), table(null, 'In the text')]);
+            const items = flowBlocksFromDoc(doc, { ...options(), floatPage: PAGE });
+            expect(isFlowTable(items[1]!)).toBe(true);
+            const at = rowPositionOf(doc, 1, 0);
+            expect(at).not.toBeNull();
+            expect(doc.nodeAt(at!)?.textContent).toBe('In the text');
+        });
+    });
+
     describe('row handles', () => {
         const cell = (text: string): ProseMirrorNode =>
             schema.node('tableCell', null, [paragraph(text)]);
