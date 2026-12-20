@@ -261,8 +261,8 @@ export function flowBlocksFromDoc(doc: ProseMirrorNode, options: FlowOptions): F
     // Floating tables after the last paragraph ride on the last one there is.
     if (floating.length > 0) {
         for (let i = items.length - 1; i >= 0; i--) {
-            const item = items[i]!;
-            if (isFlowTableItem(item)) continue;
+            const item = items[i];
+            if (item === undefined || isFlowTableItem(item)) continue;
             items[i] = { ...item, floats: [...(item.floats ?? []), ...floating] };
             break;
         }
