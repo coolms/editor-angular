@@ -594,6 +594,9 @@ function readTable(node: ProseMirrorNode, offset: number, options: FlowOptions):
  // nothing wrote `w:tblHeader` until a later fix. Sending the author's
             // real answer is what makes the two agree.
             repeatHeader: true === attrs.repeatHeader,
+            // The editor draws a row whole, never half on one page and half on the next, so the layout moves it whole
+            // (a row taller than a whole page still breaks: no page could hold it).
+            cantSplit: true,
             ...('number' === typeof height && height > 0 ? { heightPx: height * PX_PER_POINT } : {}),
         });
     });

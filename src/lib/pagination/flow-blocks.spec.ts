@@ -208,6 +208,8 @@ describe('flowBlocksFromDoc', () => {
         if (undefined === item || !isFlowTable(item)) throw new Error('expected a table');
         expect(item.rows[0]?.heightPx).toBe(80);
         expect(item.rows[1]?.heightPx).toBe(40);
+        // The editor draws each row whole, so the layout is told to move it whole.
+        expect(item.rows.map((row) => row.cantSplit)).toEqual([true, true]);
     });
 
     /**
