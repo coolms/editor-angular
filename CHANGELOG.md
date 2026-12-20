@@ -17,6 +17,20 @@ predate this file would be a worse record than not having them.
   drew (large text, spacing in a cell), so no row sits in the gap between pages. A header row is not yet drawn again
   above the part of a row continued on a new page.
 
+- **The pages break at the same rows at every zoom**: the page is measured at full size whatever zoom it is shown at. Measured at the shown zoom, a long table came out a page longer at 50% and 75%, from the small size rounding each line to whole pixels.
+
+- **A paragraph style id may hold a dot** (`Heading1.Char`), as the server reads a file's styles; `paragraph.format`
+  still refuses anything else (a space, a quote).
+
+- **A floating table from a Word file is drawn beside the text** (`data-float`, its `w:tblpPr`): left or right in the
+  column by its offset or alignment, moved by its offset from the text, with the clear space text keeps; the page
+  layout is handed the same float on the paragraph after it, so pages break where it is drawn. A table placed from the
+  margin or the page is drawn at its place in the text for now.
+
+- **A table row is never laid out shorter than it is drawn, and moves to the next page whole**: its stated height stays
+  a floor, and so does the height the browser drew (large text, spacing in a cell); each row is marked `cantSplit` for
+  the layout (a row taller than a page still breaks), so none sits in the gap between pages.
+
 ## 2.0.0-alpha.8 (2026-12-19)
 
 - 2.0.0-alpha.7 was tagged but never published; this version carries all of it. A line with no colour of its own is
