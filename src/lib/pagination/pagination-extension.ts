@@ -156,8 +156,10 @@ export function lineBoxesFrom(
     for (const page of pages) {
         for (const placed of page.lines) {
             const seen = tallest.get(placed.paragraphIndex) ?? 0;
-            if (placed.heightPx > seen) {
-                tallest.set(placed.paragraphIndex, placed.heightPx);
+            // A line moved below a float carries that room in its height (dropPx); the line itself is no taller.
+            const own = placed.heightPx - (placed.dropPx ?? 0);
+            if (own > seen) {
+                tallest.set(placed.paragraphIndex, own);
             }
         }
     }

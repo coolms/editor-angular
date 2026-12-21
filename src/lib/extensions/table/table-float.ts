@@ -30,6 +30,11 @@ export interface FloatPage {
      * position in the document, once the pages are laid out (see pageAnchoredDownPx). Absent before the first layout.
      */
     readonly downPx?: Readonly<Record<number, number>>;
+    /**
+     * The paragraphs whose first line the layout moved below the floating tables, because the gap beside them was
+     * narrower than a line is given (about 0.85 inch, measured in OnlyOffice): drawn clear of the floats too.
+     */
+    readonly clearAt?: readonly number[];
 }
 
 const ANCHORS = new Set(['margin', 'page', 'text']);

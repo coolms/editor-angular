@@ -54,6 +54,12 @@ export function tableFloatPlugin(): Plugin<FloatPage | null> {
                         'data-floating': '',
                     }));
                 });
+                for (const pos of page.clearAt ?? []) {
+                    const node = state.doc.nodeAt(pos);
+                    if (node !== null && node.isBlock) {
+                        drawn.push(Decoration.node(pos, pos + node.nodeSize, { style: 'clear: both' }));
+                    }
+                }
                 return DecorationSet.create(state.doc, drawn);
             },
         },
