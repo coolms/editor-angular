@@ -89,7 +89,7 @@ export interface FloatDrawing {
  */
 export function floatDrawing(float: TableFloat, widthPx: number, page: FloatPage, placedDownPx?: number): FloatDrawing {
     const columnPx = Math.max(0, page.widthPx - page.marginLeftPx - page.marginRightPx);
-    const downPx = float.v === 'text' ? (float.y ?? 0) / TWIPS_PER_PX : (placedDownPx ?? 0);
+    const downPx = placedDownPx ?? (float.v === 'text' ? (float.y ?? 0) / TWIPS_PER_PX : 0);
     const spec = float.xspec;
     if (spec === 'left' || spec === 'inside') return { side: 'left', leftPx: 0, downPx };
     if (spec === 'right' || spec === 'outside') return { side: 'right', leftPx: Math.max(0, columnPx - widthPx), downPx };
@@ -159,4 +159,13 @@ export function pageAnchoredDownPx(float: TableFloat, marginTopPx: number, parag
     const origin = float.v === 'page' ? 0 : marginTopPx;
 
     return origin + (float.y ?? 0) / TWIPS_PER_PX - paragraphTopPx;
+}
+
+/**
+ * How far down from its paragraph a table placed from the text is drawn: its own offset, but never higher than the top
+ * margin of the page its paragraph is on, as the layout engine places it. A paragraph at the head of a page would
+ * otherwise carry a lifted table up across the gap onto the page before.
+ */
+export function textAnchoredDownPx(float: TableFloat, marginTopPx: number, paragraphTopPx: number): number {
+    return Math.max((float.y ?? 0) / TWIPS_PER_PX, marginTopPx - paragraphTopPx);
 }
