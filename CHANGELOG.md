@@ -11,6 +11,8 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **A lifted floating table stays below the top margin of its page**, as @coolms/document-engine 0.1.0-alpha.8 (now required) places it: a paragraph at the head of a page no longer carries its table up onto the page before.
+
 - **The editor builds on @coolms/document-engine 0.1.0-alpha.7**, which starts a table in the flow below the floats on its page.
 
 - **A floating table placed from the page or the margin is drawn there**: the engine is told the page or the margin as its base, and the table is drawn where the laid-out page puts it, down (or up) from its paragraph. Before, such a table was drawn at its paragraph, so a heading after it landed beside or below it.
