@@ -97,6 +97,9 @@ describe('a table placed from the page or the margin', () => {
         expect(floatDrawing(AT_PAGE, 300, PAGE).downPx).toBe(0);
         expect(floatDrawing(AT_PAGE, 300, PAGE, 27.87).downPx).toBe(27.87);
         expect(floatStyle(AT_PAGE, 300, PAGE, -324.13)).toContain('margin-top: -324.13px');
+        // Pushed down, the text keeps out of the table only, not of the room above it.
+        expect(floatStyle(AT_PAGE, 300, PAGE, 27.87)).toContain('shape-outside: inset(27.87px 0 0 0) margin-box');
+        expect(floatStyle(AT_PAGE, 300, PAGE, -324.13)).not.toContain('shape-outside');
         // A table placed from the text keeps its own offset whatever the layout says.
         expect(floatDrawing(readTableFloat('h:margin x:0 v:text y:300')!, 300, PAGE, 99).downPx).toBe(20);
     });

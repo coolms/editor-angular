@@ -105,7 +105,11 @@ export function floatStyle(float: TableFloat, widthPx: number, page: FloatPage, 
     const columnPx = Math.max(0, page.widthPx - page.marginLeftPx - page.marginRightPx);
     const px = (n: number): string => `${Math.round(n * 100) / 100}px`;
     const below = `margin-bottom: ${px(float.gap.bottom / TWIPS_PER_PX)}`;
-    const down = `margin-top: ${px(drawn.downPx)}`;
+    // Pushed down by a margin, a float would keep the text out of the room above it too, so a heading over the table
+    // wrapped into the gap beside it. The shape that text avoids starts at the table, as the engine wraps it.
+    const down = drawn.downPx > 0
+        ? `margin-top: ${px(drawn.downPx)}; shape-outside: inset(${px(drawn.downPx)} 0 0 0) margin-box`
+        : `margin-top: ${px(drawn.downPx)}`;
     const width = `width: ${px(widthPx)}`;
     if (drawn.side === 'center') return [width, 'margin-left: auto', 'margin-right: auto', down, below].join('; ');
     if (drawn.side === 'left') {
