@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FlowTable } from '@coolms/document-engine';
-import { floatDrawing, floatStyle, flowFloatOf, readTableFloat, type FloatPage } from './table-float';
+import { floatDrawing, floatStyle, flowFloatOf, pageAnchoredDownPx, readTableFloat, type FloatPage } from './table-float';
 
 /** A4 at 96 px to the inch with half-inch margins, as the dessert file: 794 px wide, 48 px margins. */
 const PAGE: FloatPage = { widthPx: 794, marginLeftPx: 48, marginRightPx: 48 };
@@ -67,3 +67,38 @@ describe('flowFloatOf', () => {
         expect(float.table).toBe(TABLE);
     });
 });
+
+/**
+ * A table placed from the page or the margin (the dessert file opens with two, vertAnchor page): the engine is told the
+ * page or the margin as its base, and the browser draws it where the engine put it, down from its paragraph.
+ */
+describe('a table placed from the page or the margin', () => {
+    const AT_PAGE = readTableFloat('h:margin x:0 v:page y:1138 gap:180,180,0,0')!;
+    const AT_MARGIN = readTableFloat('h:margin x:0 v:margin y:300 gap:0,0,0,0')!;
+
+    it('tells the engine the page or the margin as its base, with its own offset', () => {
+        const page = flowFloatOf(AT_PAGE, TABLE, 300, 120, PAGE);
+        expect(page.vertical.relativeTo).toBe('page');
+        expect(page.vertical.offsetPx).toBeCloseTo(75.87, 2);
+        const margin = flowFloatOf(AT_MARGIN, TABLE, 300, 120, PAGE);
+        expect(margin.vertical.relativeTo).toBe('margin');
+        expect(margin.vertical.offsetPx).toBe(20);
+    });
+
+    it('is drawn down from its paragraph by where the page puts it, up where its paragraph is lower', () => {
+        // The paragraph's first line 48px down (a 48px margin, at the top of the page): 75.87 - 48 down.
+        expect(pageAnchoredDownPx(AT_PAGE, 48, 48)).toBeCloseTo(27.87, 2);
+        // Lower down the page, the table rises to its place.
+        expect(pageAnchoredDownPx(AT_PAGE, 48, 400)).toBeCloseTo(-324.13, 2);
+        expect(pageAnchoredDownPx(AT_MARGIN, 48, 48)).toBe(20);
+    });
+
+    it('draws at its paragraph until the page is laid out, then where the layout put it', () => {
+        expect(floatDrawing(AT_PAGE, 300, PAGE).downPx).toBe(0);
+        expect(floatDrawing(AT_PAGE, 300, PAGE, 27.87).downPx).toBe(27.87);
+        expect(floatStyle(AT_PAGE, 300, PAGE, -324.13)).toContain('margin-top: -324.13px');
+        // A table placed from the text keeps its own offset whatever the layout says.
+        expect(floatDrawing(readTableFloat('h:margin x:0 v:text y:300')!, 300, PAGE, 99).downPx).toBe(20);
+    });
+});
+

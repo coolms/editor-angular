@@ -50,7 +50,7 @@ export function tableFloatPlugin(): Plugin<FloatPage | null> {
                     const float = node.type.name === 'table' ? readTableFloat(node.attrs['float']) : null;
                     if (float === null) return;
                     drawn.push(Decoration.node(offset, offset + node.nodeSize, {
-                        style: floatStyle(float, tableWidthPx(node), page),
+                        style: floatStyle(float, tableWidthPx(node), page, page.downPx?.[offset]),
                         'data-floating': '',
                     }));
                 });

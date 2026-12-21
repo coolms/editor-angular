@@ -42,7 +42,8 @@ import { uniqueByName } from './registry/unique-by-name';
 import type { BorderStyle, FontCatalogue } from '@coolms/document-engine';
 import { faceIsLoaded, loadDocumentFonts, loadFontManifest } from './pagination/document-fonts';
 import { tableFloatPageKey } from './extensions/table/table-float-plugin';
-import { flowBlocksFromDoc, fontFamiliesIn, rowPositionOf, type BlockBox } from './pagination/flow-blocks';
+import { pageAnchoredDownPx } from './extensions/table/table-float';
+import { floatTableAt, flowBlocksFromDoc, fontFamiliesIn, rowPositionOf, type BlockBox } from './pagination/flow-blocks';
 import { atFullSize } from './pagination/measure-at-full-size';
 import {
     createPagination, gapHeightHost, lineBoxesFrom, lineBoxKey, paginationKey,
@@ -2560,6 +2561,22 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             });
         }
 
+        // A table placed from the page or the margin is drawn where the engine put it: down from its paragraph by its
+        // place on the page less where that paragraph's first line landed.
+        const downPx: Record<number, number> = {};
+        items.forEach((item, index) => {
+            const floats = isFlowTable(item) ? [] : item.floats ?? [];
+            if (floats.length === 0) return;
+            const first = pagination.pages.flatMap((p) => p.lines).find((line) => line.paragraphIndex === index);
+            if (undefined === first) return;
+            for (const placed of floats) {
+                const from = floatTableAt.get(placed);
+                if (undefined === from || from.float.v === 'text') continue;
+                downPx[from.offset] = pageAnchoredDownPx(from.float, marginPx.top, first.yPx);
+            }
+        });
+        const drawnFloatPage = { ...floatPage, downPx };
+
         // Meta only: the document does not change, so this neither enters the
         // undo history nor re-triggers onUpdate.
         //  ONE transaction, both metas. Two dispatches in a frame means the
@@ -2569,7 +2586,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             editor.state.tr
                 .setMeta(paginationKey, gaps)
                 .setMeta(lineBoxKey, lineBoxesFrom(items, pagination.pages))
-                .setMeta(tableFloatPageKey, floatPage)
+                .setMeta(tableFloatPageKey, drawnFloatPage)
                 .setMeta('addToHistory', false),
         );
 

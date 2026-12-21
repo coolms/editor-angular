@@ -236,7 +236,9 @@ export function flowBlocksFromDoc(doc: ProseMirrorNode, options: FlowOptions): F
         if (float !== null) {
             const table = readTable(node, offset, options);
             const widthPx = tableWidthPx(node);
-            floating.push(flowFloatOf(float, table, widthPx, options.measureHeightAt(offset) ?? 0, options.floatPage!));
+            const placed = flowFloatOf(float, table, widthPx, options.measureHeightAt(offset) ?? 0, options.floatPage!);
+            floatTableAt.set(placed, { offset, float });
+            floating.push(placed);
             return;
         }
 
@@ -270,6 +272,12 @@ export function flowBlocksFromDoc(doc: ProseMirrorNode, options: FlowOptions): F
 
     return items;
 }
+
+/**
+ * Which table, at which document position, a floating table handed to the engine came from: the editor reads it back
+ * after the layout to draw a table placed from the page where the engine put it.
+ */
+export const floatTableAt = new WeakMap<FlowFloatingTable, { readonly offset: number; readonly float: TableFloat }>();
 
 /** A table's placement where it floats in this layout: only with a page, and only where its file places it. */
 function floatOf(node: ProseMirrorNode, options: Pick<FlowOptions, 'floatPage'>): TableFloat | null {
