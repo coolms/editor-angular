@@ -11,6 +11,10 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **The editor builds on @coolms/document-engine 0.1.0-alpha.7**, which starts a table in the flow below the floats on its page.
+
+- **A floating table placed from the page or the margin is drawn there**: the engine is told the page or the margin as its base, and the table is drawn where the laid-out page puts it, down (or up) from its paragraph. Before, such a table was drawn at its paragraph, so a heading after it landed beside or below it.
+
 - **The pages break at the same rows at every zoom**: the page is measured at full size whatever zoom it is shown at. Measured at the shown zoom, a long table came out a page longer at 50% and 75%, from the small size rounding each line to whole pixels.
 
 - **A paragraph style id may hold a dot** (`Heading1.Char`), as the server reads a file's styles; `paragraph.format`

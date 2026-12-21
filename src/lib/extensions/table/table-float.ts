@@ -25,6 +25,11 @@ export interface FloatPage {
     readonly widthPx: number;
     readonly marginLeftPx: number;
     readonly marginRightPx: number;
+    /**
+     * For a table placed from the page or the margin: how far down from its paragraph it is drawn, by the table's
+     * position in the document, once the pages are laid out (see pageAnchoredDownPx). Absent before the first layout.
+     */
+    readonly downPx?: Readonly<Record<number, number>>;
 }
 
 const ANCHORS = new Set(['margin', 'page', 'text']);
@@ -79,12 +84,12 @@ export interface FloatDrawing {
 
 /**
  * Where a floating table is drawn: beside the text, left or right in the column by its offset (the side its middle is
- * on) or as its alignment says, and down from its place by its offset where that is measured from the text. A table
- * placed from the margin or the page is drawn at its place in the text (first version).
+ * on) or as its alignment says, and down from its paragraph: by its offset where that is measured from the text, and
+ * by `placedDownPx` (where the laid-out page put it) where it is measured from the margin or the page.
  */
-export function floatDrawing(float: TableFloat, widthPx: number, page: FloatPage): FloatDrawing {
+export function floatDrawing(float: TableFloat, widthPx: number, page: FloatPage, placedDownPx?: number): FloatDrawing {
     const columnPx = Math.max(0, page.widthPx - page.marginLeftPx - page.marginRightPx);
-    const downPx = float.v === 'text' && float.y !== null ? float.y / TWIPS_PER_PX : 0;
+    const downPx = float.v === 'text' ? (float.y ?? 0) / TWIPS_PER_PX : (placedDownPx ?? 0);
     const spec = float.xspec;
     if (spec === 'left' || spec === 'inside') return { side: 'left', leftPx: 0, downPx };
     if (spec === 'right' || spec === 'outside') return { side: 'right', leftPx: Math.max(0, columnPx - widthPx), downPx };
@@ -95,12 +100,16 @@ export function floatDrawing(float: TableFloat, widthPx: number, page: FloatPage
 }
 
 /** The style of a floating table's wrapper: a CSS float at its side and offset, with the clear space text keeps. */
-export function floatStyle(float: TableFloat, widthPx: number, page: FloatPage): string {
-    const drawn = floatDrawing(float, widthPx, page);
+export function floatStyle(float: TableFloat, widthPx: number, page: FloatPage, placedDownPx?: number): string {
+    const drawn = floatDrawing(float, widthPx, page, placedDownPx);
     const columnPx = Math.max(0, page.widthPx - page.marginLeftPx - page.marginRightPx);
     const px = (n: number): string => `${Math.round(n * 100) / 100}px`;
     const below = `margin-bottom: ${px(float.gap.bottom / TWIPS_PER_PX)}`;
-    const down = `margin-top: ${px(drawn.downPx)}`;
+    // Pushed down by a margin, a float would keep the text out of the room above it too, so a heading over the table
+    // wrapped into the gap beside it. The shape that text avoids starts at the table, as the engine wraps it.
+    const down = drawn.downPx > 0
+        ? `margin-top: ${px(drawn.downPx)}; shape-outside: inset(${px(drawn.downPx)} 0 0 0) margin-box`
+        : `margin-top: ${px(drawn.downPx)}`;
     const width = `width: ${px(widthPx)}`;
     if (drawn.side === 'center') return [width, 'margin-left: auto', 'margin-right: auto', down, below].join('; ');
     if (drawn.side === 'left') {
@@ -111,15 +120,18 @@ export function floatStyle(float: TableFloat, widthPx: number, page: FloatPage):
 }
 
 /**
- * The floating table as the layout engine is told it: exactly where it is drawn (from the column's left edge, down from
- * its paragraph), so the engine's pages break where the browser draws, at every zoom.
+ * The floating table as the layout engine is told it: across, exactly where it is drawn (from the column's left edge);
+ * down, from its paragraph, or from the top of the page or of the margin as the file places it. The browser then draws a
+ * table placed from the page where the engine put it (pageAnchoredDownPx), so the two agree at every zoom.
  */
 export function flowFloatOf(float: TableFloat, table: FlowTable, widthPx: number, heightPx: number, page: FloatPage): FlowFloatingTable {
     const drawn = floatDrawing(float, widthPx, page);
     return {
         table,
         horizontal: { relativeTo: 'column', offsetPx: drawn.leftPx },
-        vertical: { relativeTo: 'paragraph', offsetPx: drawn.downPx },
+        vertical: float.v === 'text'
+            ? { relativeTo: 'paragraph', offsetPx: drawn.downPx }
+            : { relativeTo: float.v, offsetPx: (float.y ?? 0) / TWIPS_PER_PX },
         marginTopPx: float.gap.top / TWIPS_PER_PX,
         marginBottomPx: float.gap.bottom / TWIPS_PER_PX,
         marginLeftPx: float.gap.left / TWIPS_PER_PX,
@@ -138,3 +150,13 @@ export const tableFloatAttribute = () => ({
             (typeof attrs['float'] === 'string' ? { [TABLE_FLOAT_ATTRIBUTE]: attrs['float'] } : {}),
     },
 });
+
+/**
+ * How far down from its paragraph a table placed from the page or the margin is drawn: its place on the page (the
+ * page's top or the margin's, plus its offset) less where its paragraph's first line is on that page. Negative lifts it.
+ */
+export function pageAnchoredDownPx(float: TableFloat, marginTopPx: number, paragraphTopPx: number): number {
+    const origin = float.v === 'page' ? 0 : marginTopPx;
+
+    return origin + (float.y ?? 0) / TWIPS_PER_PX - paragraphTopPx;
+}
