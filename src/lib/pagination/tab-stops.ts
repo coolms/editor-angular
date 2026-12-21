@@ -28,7 +28,7 @@ export function parseTabTokens(text: string | null | undefined): TabToken[] {
     const tokens: TabToken[] = [];
     for (const part of (text ?? '').trim().split(/\s+/)) {
         const match = TOKEN.exec(part);
-        if (null === match || !KINDS.has(match[1]!)) {
+        if (null === match || !KINDS.has(match[1])) {
             continue;
         }
         const leader = match[3];
