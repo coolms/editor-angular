@@ -24,13 +24,17 @@ describe("the document editor's paragraph styles", () => {
     });
     afterEach(() => fixture.nativeElement.remove());
 
-    async function mount(styles: ReadonlyArray<{ id: string; name: string }>): Promise<HTMLSelectElement | null> {
+    async function mount(
+        styles: ReadonlyArray<{ id: string; name: string; default?: boolean }>,
+        defaults: { fontFamily: string; fontSizePt: number } | null = null,
+    ): Promise<HTMLSelectElement | null> {
         fixture = TestBed.createComponent(CoolmsEditorComponent);
         document.body.appendChild(fixture.nativeElement as HTMLElement);
         fixture.componentRef.setInput('profile', 'document');
         fixture.componentRef.setInput('pageGeometry', { width: '210mm', height: '297mm' });
         fixture.componentRef.setInput('preserveDocumentFormatting', true);
         fixture.componentRef.setInput('paragraphStyles', styles);
+        fixture.componentRef.setInput('documentDefaults', defaults);
         fixture.componentInstance.content.set('<p data-style="BodyText">One</p><p>Two</p>');
         fixture.detectChanges();
         for (let i = 0; i < 4; i++) {
@@ -54,5 +58,35 @@ describe("the document editor's paragraph styles", () => {
 
     it('draws no style list for a file that names none', async () => {
         expect(await mount([])).toBeNull();
+    });
+
+    it("shows a paragraph with no style of its own in the file's default style, and the document's own font and size", async () => {
+        const select = await mount(
+            // The default style stands second, so a select that merely falls to its first entry cannot pass.
+            [{ id: 'BodyText', name: 'Body Text' }, { id: 'Normal', name: 'Normal', default: true }],
+            { fontFamily: 'Calibri', fontSizePt: 11 },
+        );
+        const host = fixture.nativeElement as HTMLElement;
+        // The second paragraph states no style: it is in Normal, as Word shows it.
+        editor().commands.setTextSelection(7);
+        fixture.detectChanges();
+
+        expect(select!.selectedOptions[0].textContent!.trim()).toBe('Normal');
+        expect([...select!.options].map(option => option.textContent!.trim())).not.toContain('No style of its own');
+        const font = host.querySelector<HTMLSelectElement>('select[aria-label="Font family"]')!;
+        expect(font.selectedOptions[0]?.textContent?.trim()).toBe('Calibri');
+        expect([...font.options].map(option => option.textContent!.trim())).not.toContain('Default');
+        expect(host.querySelector<HTMLInputElement>('input[aria-label="Font size in points"]')!.value).toBe('11');
+    });
+
+    it('keeps the "none" entries for a host that states no document defaults', async () => {
+        const select = await mount([{ id: 'BodyText', name: 'Body Text' }]);
+        const host = fixture.nativeElement as HTMLElement;
+        editor().commands.setTextSelection(7);
+        fixture.detectChanges();
+
+        expect(select!.selectedOptions[0].textContent!.trim()).toBe('No style of its own');
+        const font = host.querySelector<HTMLSelectElement>('select[aria-label="Font family"]')!;
+        expect([...font.options].map(option => option.textContent!.trim())).toContain('Default');
     });
 });

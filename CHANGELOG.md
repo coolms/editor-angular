@@ -11,6 +11,7 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **The font, size and style boxes show what applies at the caret, as Word shows them**: a paragraph with no style of its own shows the file's default paragraph style (`paragraphStyles[].default`), and a run with nothing of its own and nothing inherited shows the document's own font and size (new `documentDefaults` input). "Default" and "No style of its own" stay only for a host that states no document defaults.
 - **A tab goes to its stop, as in Word**: a paragraph's own tab stops (`data-tabs`, kept and written back as the file states them) are merged over its style's (`paragraphStyles[].tabs`) as Word merges them, a clear removing the style's stop; past the last stop a tab goes to the document's default interval (`defaultTabStop` input, Word's half inch when absent). The layout places each tab and the page draws it at that width, leaders included. Needs @coolms/document-engine 0.1.0-alpha.9 (now required).
 - **A lifted floating table stays below the top margin of its page**, as @coolms/document-engine 0.1.0-alpha.8 (now required) places it: a paragraph at the head of a page no longer carries its table up onto the page before.
 
