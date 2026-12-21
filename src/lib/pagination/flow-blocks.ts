@@ -1,11 +1,12 @@
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type {
-    BlockStyle, BorderSide, BorderStyle, FlowBlock, FlowFloatingTable, FlowItem, FlowTable, FlowTableCell, FlowTableRow, TextSpan,
+    BlockStyle, BorderSide, BorderStyle, FlowBlock, FlowFloatingTable, FlowItem, FlowTable, FlowTableCell, FlowTableRow, TabStop, TextSpan,
 } from '@coolms/document-engine';
 import { flowFloatOf, readTableFloat, type FloatPage, type TableFloat } from '../extensions/table/table-float';
 import { tableWidthPx } from '../extensions/table/table-float-plugin';
 
 import { PAGE_BREAK_NODE_NAME } from '../extensions/page-break/page-break-node';
+import { effectiveTabStops, parseTabTokens, type TabToken } from './tab-stops';
 
 /**
  * Turning the editor's document into the engine's flow model.
@@ -101,6 +102,11 @@ export interface BlockBox {
     readonly spaceAfterPx: number;
 }
 
+export interface TabSource {
+    readonly styleTabs: (styleId: string) => readonly TabToken[];
+    readonly defaultTabPx: number;
+}
+
 export interface FlowOptions {
     /** The writing width, for tables whose columns declare no width. */
     readonly contentWidthPx: number;
@@ -144,6 +150,13 @@ export interface FlowOptions {
      * approximate, and replaced a moment later when the real one lands.
      */
     readonly faceIsLoaded?: (family: string) => boolean;
+    /**
+     * Where a tab in a paragraph goes: the stops its style states (by the file's style id) and the document's
+     * default interval. The paragraph's own stops ride on the node (`ownTabs`) and are merged over the style's.
+     * Without it a tab advances by the engine's default half inch, which is where Word puts one only when no stop
+     * is set.
+     */
+    readonly tabs?: TabSource;
     /**
      * The bottom margin on a paragraph INSIDE a cell, measured the same way.
      *
@@ -318,7 +331,7 @@ function readNode(
     }
 
     const block = indent(
-        styled(readBlock(node, offset, 0, options.faceIsLoaded), options.measureBoxAt(offset)),
+        styled(readBlock(node, offset, 0, options.faceIsLoaded, options.tabs), options.measureBoxAt(offset)),
         indentPx,
     );
 
@@ -384,6 +397,7 @@ function readBlock(
     offset: number,
     spaceAfterPx = 0,
     faceIsLoaded?: (family: string) => boolean,
+    tabs?: TabSource,
 ): FlowBlock {
     // `offset + 1` steps inside the block, where its first child sits.
     const contentStart = offset + 1;
@@ -405,11 +419,25 @@ function readBlock(
         });
     });
 
+    const style = { ...(0 === spaceAfterPx ? {} : { spaceAfterPx }), ...(undefined === tabs ? {} : tabStylesOf(node, tabs)) };
+
     return {
         spans,
         at: contentStart,
-        ...(0 === spaceAfterPx ? {} : { style: { spaceAfterPx } }),
+        ...(0 === Object.keys(style).length ? {} : { style }),
     };
+}
+
+/** The stops a paragraph lays out with -- its style's, its own over them -- and the default interval past the last. */
+function tabStylesOf(node: ProseMirrorNode, tabs: TabSource): { tabStops?: TabStop[]; defaultTabPx: number } {
+    const styleId: unknown = node.attrs['paragraphStyle'];
+    const own: unknown = node.attrs['ownTabs'];
+    const stops = effectiveTabStops(
+        'string' === typeof styleId && '' !== styleId ? tabs.styleTabs(styleId) : [],
+        parseTabTokens('string' === typeof own ? own : null),
+    );
+
+    return { ...(0 === stops.length ? {} : { tabStops: stops }), defaultTabPx: tabs.defaultTabPx };
 }
 
 /**
@@ -511,6 +539,7 @@ function readList(
                 itemStart + childOffset,
                 options.listParagraphSpaceAfterPx,
                 options.faceIsLoaded,
+                options.tabs,
             );
             blocks.push({
                 ...block,
@@ -612,6 +641,8 @@ function readTable(node: ProseMirrorNode, offset: number, options: FlowOptions):
                     paragraph,
                     cellStart + 1 + paragraphOffset,
                     options.cellParagraphSpaceAfterPx,
+                    undefined,
+                    options.tabs,
                 ));
             });
 

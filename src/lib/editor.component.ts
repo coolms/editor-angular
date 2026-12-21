@@ -41,9 +41,11 @@ import { EditorExtensionRegistry } from './registry/editor-extension-registry';
 import { uniqueByName } from './registry/unique-by-name';
 import type { BorderStyle, FontCatalogue } from '@coolms/document-engine';
 import { faceIsLoaded, loadDocumentFonts, loadFontManifest } from './pagination/document-fonts';
+import { defaultTabPx, parseTabTokens } from './pagination/tab-stops';
+import { tabWidthKey, tabWidthsFrom } from './pagination/tab-widths';
 import { tableFloatPageKey } from './extensions/table/table-float-plugin';
 import { pageAnchoredDownPx, textAnchoredDownPx } from './extensions/table/table-float';
-import { floatTableAt, flowBlocksFromDoc, fontFamiliesIn, rowPositionOf, type BlockBox } from './pagination/flow-blocks';
+import { floatTableAt, flowBlocksFromDoc, fontFamiliesIn, rowPositionOf, type BlockBox, type TabSource } from './pagination/flow-blocks';
 import { atFullSize } from './pagination/measure-at-full-size';
 import {
     createPagination, gapHeightHost, lineBoxesFrom, lineBoxKey, paginationKey,
@@ -794,6 +796,21 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
         .ProseMirror [data-cms-line-box] {
             line-height: var(--cms-line-box);
         }
+        /* A tab drawn at the room the layout gave it, up to its stop: the box
+         * holds the width, tab-size 0 takes the browser's own advance away. A
+         * leader fills the room along the baseline, as Word draws it. */
+        .ProseMirror .cms-tab {
+            display: inline-block;
+            tab-size: 0;
+            white-space: pre;
+            overflow: hidden;
+            vertical-align: baseline;
+        }
+        .ProseMirror .cms-tab--dot { background: radial-gradient(circle, currentColor 0.06em, transparent 0.07em) 0 85% / 0.33em 0.25em repeat-x; }
+        .ProseMirror .cms-tab--middleDot { background: radial-gradient(circle, currentColor 0.06em, transparent 0.07em) 0 55% / 0.33em 0.25em repeat-x; }
+        .ProseMirror .cms-tab--hyphen { background: linear-gradient(90deg, currentColor 55%, transparent 55%) 0 70% / 0.5em 0.06em repeat-x; }
+        .ProseMirror .cms-tab--underscore { background: linear-gradient(currentColor, currentColor) 0 95% / 100% 0.06em no-repeat; }
+        .ProseMirror .cms-tab--heavy { background: linear-gradient(currentColor, currentColor) 0 95% / 100% 0.12em no-repeat; }
         /* Every DESCENDANT, though inheritance would carry it anyway: a bold
          * run is a span inside a strong, and stating it once here is cheaper to
          * read than a rule that relies on the cascade to reach the inner one. */
@@ -2441,6 +2458,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                 floatPage,
                 ...this.measureBoxes(surface),
                 faceIsLoaded,
+                tabs: this.tabSource(),
                 // The browser has already laid these out; asking it is both
                 // exact and cheaper than modelling what it did.
                 //
@@ -2595,6 +2613,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             editor.state.tr
                 .setMeta(paginationKey, gaps)
                 .setMeta(lineBoxKey, lineBoxesFrom(items, pagination.pages))
+                .setMeta(tabWidthKey, tabWidthsFrom(items, pagination.pages))
                 .setMeta(tableFloatPageKey, drawnFloatPage)
                 .setMeta('addToHistory', false),
         );
@@ -3108,7 +3127,22 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
      * The file's own paragraph styles, as the server read them (`paragraphStyles` of the document's read): a select of
      * them stands before the font where the editor offers fonts. Empty draws none.
      */
-    readonly paragraphStyles = input<ReadonlyArray<{ readonly id: string; readonly name: string }>>([]);
+    readonly paragraphStyles = input<ReadonlyArray<{ readonly id: string; readonly name: string; readonly tabs?: string }>>([]);
+
+    /**
+     * The document's default tab interval in twips (`defaultTabStop` of the read; Word's 720 when the file states
+     * none): where a tab goes past a paragraph's last stop.
+     */
+    readonly defaultTabStop = input<number | null>(null);
+
+    /** Each style's stops by id, and the default interval, as the layout asks for them. */
+    private tabSource(): TabSource {
+        const byStyle = new Map(this.paragraphStyles().map(style => [style.id, parseTabTokens(style.tabs)]));
+        return {
+            styleTabs: (styleId: string) => byStyle.get(styleId) ?? [],
+            defaultTabPx: defaultTabPx(null === this.defaultTabStop() ? null : String(this.defaultTabStop())),
+        };
+    }
 
     /** The paragraph style at the cursor, its id; empty for none. */
     protected paragraphStyle(): string {
