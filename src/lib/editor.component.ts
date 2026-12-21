@@ -259,7 +259,9 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
                         <div class="cms-editor__toolbar-group" role="group" aria-label="Paragraph style">
                             <select class="cms-editor__font" aria-label="Paragraph style" data-test="cms-editor-paragraph-style"
                                     (change)="setParagraphStyle($any($event.target).value)">
-                                <option value="" [selected]="!paragraphStyle()">No style of its own</option>
+                                @if (!defaultParagraphStyle()) {
+                                    <option value="" [selected]="!paragraphStyle()">No style of its own</option>
+                                }
                                 @if (paragraphStyle() && !hasParagraphStyle(paragraphStyle())) {
                                     <option [value]="paragraphStyle()" selected>{{ paragraphStyle() }}</option>
                                 }
@@ -274,7 +276,9 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
                                 aria-label="Font family"
                                 [class.cms-editor__inherited]="fontFamilyInherited()"
                                 (change)="setFontFamily($any($event.target).value)">
-                            <option value="" [selected]="!fontFamily()">Default</option>
+                            @if (!documentDefaults()) {
+                                <option value="" [selected]="!fontFamily()">Default</option>
+                            }
                             @if (fontFamily() && !fontFamilies().includes(fontFamily())) {
                                 <option [value]="fontFamily()" selected>{{ fontFamily() }}</option>
                             }
@@ -3127,7 +3131,25 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
      * The file's own paragraph styles, as the server read them (`paragraphStyles` of the document's read): a select of
      * them stands before the font where the editor offers fonts. Empty draws none.
      */
-    readonly paragraphStyles = input<ReadonlyArray<{ readonly id: string; readonly name: string; readonly tabs?: string }>>([]);
+    readonly paragraphStyles = input<ReadonlyArray<{
+        readonly id: string;
+        readonly name: string;
+        readonly tabs?: string;
+        /** The file's default paragraph style (`w:default="1"`), which a paragraph with no style of its own takes. */
+        readonly default?: boolean;
+    }>>([]);
+
+    /**
+     * The document's own default font and size (`documentDefaults` of the read): what a run with nothing of its own and
+     * nothing inherited is drawn in. Null for a host whose content is not a Word document; its boxes then offer
+     * "Default".
+     */
+    readonly documentDefaults = input<{ readonly fontFamily: string; readonly fontSizePt: number } | null>(null);
+
+    /** The id of the style a paragraph with none of its own takes; empty when the file names none. */
+    protected defaultParagraphStyle(): string {
+        return this.paragraphStyles().find(style => true === style.default)?.id ?? '';
+    }
 
     /**
      * The document's default tab interval in twips (`defaultTabStop` of the read; Word's 720 when the file states
@@ -3153,7 +3175,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             const style = ($from.node(depth).attrs as { paragraphStyle?: string | null }).paragraphStyle;
             if (style) return style;
         }
-        return '';
+        return this.defaultParagraphStyle();
     }
 
     protected hasParagraphStyle(id: string): boolean {
@@ -3192,22 +3214,22 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
 
     /** The run's own family, else the one it inherits (shown lighter). */
     protected fontFamily(): string {
-        return this.textStyleAttrs().fontFamily ?? this.inheritedAtCaret()?.fontFamily ?? '';
+        return this.textStyleAttrs().fontFamily ?? this.inheritedAtCaret()?.fontFamily ?? this.documentDefaults()?.fontFamily ?? '';
     }
 
     protected fontFamilyInherited(): boolean {
-        return !this.textStyleAttrs().fontFamily && !!this.inheritedAtCaret()?.fontFamily;
+        return !this.textStyleAttrs().fontFamily && '' !== this.fontFamily();
     }
 
     /** The run's own size, else the one it inherits (shown lighter). */
     protected fontSize(): string {
-        const size = this.textStyleAttrs().fontSize ?? this.inheritedAtCaret()?.fontSize;
+        const size = this.textStyleAttrs().fontSize ?? this.inheritedAtCaret()?.fontSize ?? this.documentDefaults()?.fontSizePt;
 
         return null === size || undefined === size ? '' : String(size);
     }
 
     protected fontSizeInherited(): boolean {
-        return !this.textStyleAttrs().fontSize && this.inheritedAtCaret()?.fontSize != null;
+        return !this.textStyleAttrs().fontSize && '' !== this.fontSize();
     }
 
     /** The run's own colour, else the one it inherits (shown lighter). */
