@@ -861,6 +861,12 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
             pointer-events: none;
             zoom: var(--cms-page-zoom, 1);
         }
+        /* A table in the flow starts below the floating tables before it, never beside them: where Word puts it, and
+         * where the layout engine counts it. */
+        .cms-editor--paged .ProseMirror > table:not([data-floating]),
+        .cms-editor--paged .ProseMirror > .tableWrapper:not([data-floating]) {
+            clear: both;
+        }
         .cms-editor--paged .cms-editor__sheet {
             position: absolute;
             left: 50%;
