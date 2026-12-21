@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FlowTable } from '@coolms/document-engine';
-import { floatDrawing, floatStyle, flowFloatOf, pageAnchoredDownPx, readTableFloat, type FloatPage } from './table-float';
+import { floatDrawing, floatStyle, flowFloatOf, pageAnchoredDownPx, readTableFloat, textAnchoredDownPx, type FloatPage } from './table-float';
 
 /** A4 at 96 px to the inch with half-inch margins, as the dessert file: 794 px wide, 48 px margins. */
 const PAGE: FloatPage = { widthPx: 794, marginLeftPx: 48, marginRightPx: 48 };
@@ -100,8 +100,24 @@ describe('a table placed from the page or the margin', () => {
         // Pushed down, the text keeps out of the table only, not of the room above it.
         expect(floatStyle(AT_PAGE, 300, PAGE, 27.87)).toContain('shape-outside: inset(27.87px 0 0 0) margin-box');
         expect(floatStyle(AT_PAGE, 300, PAGE, -324.13)).not.toContain('shape-outside');
-        // A table placed from the text keeps its own offset whatever the layout says.
-        expect(floatDrawing(readTableFloat('h:margin x:0 v:text y:300')!, 300, PAGE, 99).downPx).toBe(20);
+        // A table placed from the text keeps its own offset until the layout says otherwise (see textAnchoredDownPx).
+        expect(floatDrawing(readTableFloat('h:margin x:0 v:text y:300')!, 300, PAGE).downPx).toBe(20);
+        expect(floatDrawing(readTableFloat('h:margin x:0 v:text y:300')!, 300, PAGE, 99).downPx).toBe(99);
+    });
+});
+
+/** A table lifted above its paragraph (the dessert file lifts ten): never past the top margin of its paragraph's page. */
+describe('textAnchoredDownPx', () => {
+    const LIFTED = readTableFloat('h:page x:5711 v:text y:-3373 gap:180,180,0,0')!;
+
+    it('keeps its own lift where the page has room above its paragraph', () => {
+        expect(textAnchoredDownPx(LIFTED, 48, 600)).toBeCloseTo(-224.87, 2);
+    });
+
+    it('stops at the top margin when its paragraph heads the page', () => {
+        // The paragraph 60px down a page with a 48px margin: lifted 224.87px it would cross into the gap; it rises 12px.
+        expect(textAnchoredDownPx(LIFTED, 48, 60)).toBe(-12);
+        expect(textAnchoredDownPx(LIFTED, 48, 48)).toBe(0);
     });
 });
 

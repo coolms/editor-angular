@@ -42,7 +42,7 @@ import { uniqueByName } from './registry/unique-by-name';
 import type { BorderStyle, FontCatalogue } from '@coolms/document-engine';
 import { faceIsLoaded, loadDocumentFonts, loadFontManifest } from './pagination/document-fonts';
 import { tableFloatPageKey } from './extensions/table/table-float-plugin';
-import { pageAnchoredDownPx } from './extensions/table/table-float';
+import { pageAnchoredDownPx, textAnchoredDownPx } from './extensions/table/table-float';
 import { floatTableAt, flowBlocksFromDoc, fontFamiliesIn, rowPositionOf, type BlockBox } from './pagination/flow-blocks';
 import { atFullSize } from './pagination/measure-at-full-size';
 import {
@@ -2567,8 +2567,9 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             });
         }
 
-        // A table placed from the page or the margin is drawn where the engine put it: down from its paragraph by its
-        // place on the page less where that paragraph's first line landed.
+        // A floating table is drawn where the engine put it: one placed from the page or the margin down from its
+        // paragraph by its place on the page less where that paragraph's first line landed; one placed from the text by
+        // its own offset, kept below the page's top margin as the engine keeps it.
         const downPx: Record<number, number> = {};
         items.forEach((item, index) => {
             const floats = isFlowTable(item) ? [] : item.floats ?? [];
@@ -2577,8 +2578,10 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             if (undefined === first) return;
             for (const placed of floats) {
                 const from = floatTableAt.get(placed);
-                if (undefined === from || from.float.v === 'text') continue;
-                downPx[from.offset] = pageAnchoredDownPx(from.float, marginPx.top, first.yPx);
+                if (undefined === from) continue;
+                downPx[from.offset] = from.float.v === 'text'
+                    ? textAnchoredDownPx(from.float, marginPx.top, first.yPx)
+                    : pageAnchoredDownPx(from.float, marginPx.top, first.yPx);
             }
         });
         const drawnFloatPage = { ...floatPage, downPx };
