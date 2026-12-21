@@ -102,7 +102,7 @@ declare module '@tiptap/core' {
 
 /**
  * A paragraph's own format from a Word file: its paragraph style (`data-style`, the file's style id), its own spacing
- * (`data-spacing`) and its own indent (`data-indent`). All three are read and written back as they stand, so a save
+ * (`data-spacing`) and its own indent (`data-indent`) and its own tab stops (`data-tabs`). All four are read and written back as they stand, so a save
  * sends what the file said and what the person changed; what they look like is drawn over the page and never saved.
  */
 export const CmsParagraphFormatExtension = Extension.create({
@@ -123,6 +123,9 @@ export const CmsParagraphFormatExtension = Extension.create({
                 paragraphStyle: attribute('paragraphStyle', 'data-style'),
                 ownSpacing: attribute('ownSpacing', 'data-spacing'),
                 ownIndent: attribute('ownIndent', 'data-indent'),
+                // The paragraph's OWN tab stops, as the file states them (its clears of the style's included); the
+                // layout merges them over the style's, and a save writes back only these.
+                ownTabs: attribute('ownTabs', 'data-tabs'),
             },
         }];
     },

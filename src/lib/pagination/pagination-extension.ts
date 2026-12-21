@@ -1,3 +1,4 @@
+import { tabWidthPlugin } from './tab-widths';
 import { Extension } from '@tiptap/core';
 import type { FlowItem, PlacedLine, PlacedRow } from '@coolms/document-engine';
 
@@ -295,6 +296,7 @@ export function createPagination(): Extension {
                         },
                     },
                 }),
+                tabWidthPlugin(),
                 new Plugin<LineBox[]>({
                     key: lineBoxKey,
                     state: {
