@@ -2584,17 +2584,17 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                     : pageAnchoredDownPx(from.float, marginPx.top, first.yPx);
             }
         });
-        // A paragraph whose first line the engine moved below the floats (the gap beside them too narrow) is drawn
-        // clear of them, so the browser puts it where the engine counted it.
-        const clearAt: number[] = [];
+        // A paragraph whose first line the engine moved below the floats (the gap beside them too narrow) is drawn that
+        // much lower, so the browser puts it where the engine counted it.
+        const dropAt: Record<number, number> = {};
         for (const page of pagination.pages) {
             for (const line of page.lines) {
                 const item = items[line.paragraphIndex];
                 if (0 !== line.lineIndex || !(line.dropPx ?? 0) || undefined === item || isFlowTable(item)) continue;
-                if (undefined !== item.at && Number.isFinite(item.at)) clearAt.push(item.at - 1);
+                if (undefined !== item.at && Number.isFinite(item.at)) dropAt[item.at - 1] = line.dropPx!;
             }
         }
-        const drawnFloatPage = { ...floatPage, downPx, clearAt };
+        const drawnFloatPage = { ...floatPage, downPx, dropAt };
 
         // Meta only: the document does not change, so this neither enters the
         // undo history nor re-triggers onUpdate.

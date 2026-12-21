@@ -54,10 +54,11 @@ export function tableFloatPlugin(): Plugin<FloatPage | null> {
                         'data-floating': '',
                     }));
                 });
-                for (const pos of page.clearAt ?? []) {
+                for (const [at, dropPx] of Object.entries(page.dropAt ?? {})) {
+                    const pos = Number(at);
                     const node = state.doc.nodeAt(pos);
                     if (node !== null && node.isBlock) {
-                        drawn.push(Decoration.node(pos, pos + node.nodeSize, { style: 'clear: both' }));
+                        drawn.push(Decoration.node(pos, pos + node.nodeSize, { style: `padding-top: ${Math.round(dropPx * 100) / 100}px` }));
                     }
                 }
                 return DecorationSet.create(state.doc, drawn);

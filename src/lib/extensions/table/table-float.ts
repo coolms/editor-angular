@@ -31,10 +31,12 @@ export interface FloatPage {
      */
     readonly downPx?: Readonly<Record<number, number>>;
     /**
-     * The paragraphs whose first line the layout moved below the floating tables, because the gap beside them was
-     * narrower than a line is given (about 0.85 inch, measured in OnlyOffice): drawn clear of the floats too.
+     * The paragraphs whose first line the layout moved below the floating tables beside it, because the gap there was
+     * narrower than a line is given (about 0.85 inch, measured in OnlyOffice): by position, how far down. Drawn as room
+     * above the line, so the browser moves it exactly as far as the engine did (CSS clear would also clear the floats
+     * that come later in the text).
      */
-    readonly clearAt?: readonly number[];
+    readonly dropAt?: Readonly<Record<number, number>>;
 }
 
 const ANCHORS = new Set(['margin', 'page', 'text']);
