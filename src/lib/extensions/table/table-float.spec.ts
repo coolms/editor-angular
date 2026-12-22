@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FlowTable } from '@coolms/document-engine';
-import { floatDrawing, floatStyle, flowFloatOf, pageAnchoredDownPx, readTableFloat, textAnchoredDownPx, type FloatPage } from './table-float';
+import { floatDrawing, floatPushPx, floatStyle, flowFloatOf, pageAnchoredDownPx, readTableFloat, textAnchoredDownPx, type FloatPage } from './table-float';
 
 /** A4 at 96 px to the inch with half-inch margins, as the dessert file: 794 px wide, 48 px margins. */
 const PAGE: FloatPage = { widthPx: 794, marginLeftPx: 48, marginRightPx: 48 };
@@ -118,6 +118,72 @@ describe('textAnchoredDownPx', () => {
         // The paragraph 60px down a page with a 48px margin: lifted 224.87px it would cross into the gap; it rises 12px.
         expect(textAnchoredDownPx(LIFTED, 48, 60)).toBe(-12);
         expect(textAnchoredDownPx(LIFTED, 48, 48)).toBe(0);
+    });
+});
+
+/**
+ * dessert.docx, page 1: its first table floats left from the top of the page down to 231px, and its fourth floats
+ * left from the page at 311.6px (tblpY 4674), moved down from its paragraph (at 209px) by a top margin. Its margin box
+ * starts at the paragraph, margin included, and there the third table (floating right) leaves 17px beside the first
+ * table: CSS moved the box below the first table, to 231px, and drew the table 22px low (334px; Word and OnlyOffice
+ * 312px). Measured in a real browser.
+ */
+describe('floatPushPx', () => {
+    let column: HTMLElement;
+
+    beforeEach(() => {
+        column = document.createElement('div');
+        column.style.cssText = 'width: 698px; font: 16px/20px sans-serif';
+        document.body.appendChild(column);
+    });
+    afterEach(() => column.remove());
+
+    const LEFT = readTableFloat('h:margin x:0 v:page y:0 gap:180,180,0,0')!;
+
+    function draw(secondDownPx: number, behindAnother = true): { second: HTMLElement; anchor: HTMLElement } {
+        const box = (style: string, heightPx: number): HTMLElement => {
+            const element = document.createElement('div');
+            element.setAttribute('data-floating', '');
+            element.style.cssText = `${style}; height: ${heightPx}px`;
+            return element;
+        };
+        const paragraph = (): HTMLElement => {
+            const p = document.createElement('p');
+            p.style.cssText = 'margin: 0; height: 20px';
+            return p;
+        };
+        const first = box(floatStyle(LEFT, 308, PAGE, 0), 231);
+        // The third table, floating right from the same paragraph: beside the first table it leaves 17px of the line.
+        const right = box(floatStyle(readTableFloat('h:margin xspec:right v:text y:1090 gap:180,180,0,0')!, 349, PAGE, 72.67), 154);
+        const second = box(floatStyle(LEFT, 316, PAGE, secondDownPx), 138);
+        const anchor = paragraph();
+        column.replaceChildren(...(behindAnother ? [first] : []), ...Array.from({ length: 10 }, paragraph), right, second, anchor, paragraph());
+        return { second, anchor };
+    }
+    const top = (element: HTMLElement): number => element.getBoundingClientRect().top - column.getBoundingClientRect().top;
+
+    it('is how far CSS drew a table below its margin, where earlier floats left its box no room', () => {
+        const { second, anchor } = draw(102.6);
+        expect(top(anchor)).toBe(200);
+        expect(floatPushPx(second, 102.6)).toBeCloseTo(31, 0);
+        expect(top(second)).toBeCloseTo(333.6, 0);
+    });
+
+    it('taken off the margin, puts the table where it belongs', () => {
+        const pushed = floatPushPx(draw(102.6).second, 102.6);
+        const { second } = draw(102.6 - pushed);
+        expect(top(second)).toBeCloseTo(302.6, 1);
+        expect(floatPushPx(second, 102.6)).toBeCloseTo(0, 1);
+    });
+
+    it('is nothing where the box has room beside the earlier floats, and nothing without a paragraph after it', () => {
+        const { second } = draw(102.6, false);
+        expect(floatPushPx(second, 102.6)).toBeCloseTo(0, 1);
+        expect(top(second)).toBeCloseTo(302.6, 1);
+        const alone = document.createElement('div');
+        alone.setAttribute('data-floating', '');
+        column.replaceChildren(alone);
+        expect(floatPushPx(alone, 40)).toBe(0);
     });
 });
 

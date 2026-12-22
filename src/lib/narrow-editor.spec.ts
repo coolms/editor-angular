@@ -1,3 +1,4 @@
+import { vi } from 'vitest';
 import { Component } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
@@ -131,5 +132,58 @@ describe('the document editor on a phone', () => {
         expect(within('.cms-editor__toolbar')[0].getBoundingClientRect().height).toBe(toolbar.height);
         const field = within('.cms-editor__zoom-select')[0] as HTMLSelectElement;
         expect(Number(field.value) / 100).toBeCloseTo(before * 2 / (210 / 25.4 * 96), 1);
+    });
+});
+
+/**
+ * The fit and the layout answer the editor's WIDTH only. A host that grows with its content changes height whenever a
+ * layout or a floating table's correction redraws; answering that with another fit and another layout is the loop the
+ * autozoom once ran.
+ */
+describe('the document editor answers a change of its width, never of its height', () => {
+    let frame: HTMLElement;
+
+    beforeEach(() => {
+        frame = document.createElement('div');
+        frame.style.cssText = 'position:fixed;left:0;top:0;display:flex;flex-direction:column;width:1000px;height:640px';
+        document.body.appendChild(frame);
+        TestBed.configureTestingModule({
+            providers: [
+                provideHttpClient(), provideHttpClientTesting(), provideCoolmsEditor(),
+                { provide: EDITOR_MANIFEST_PROVIDER, useValue: { getProfile: () => ({ contributors: [], allowedWidgets: [] }) } },
+            ],
+        });
+    });
+    afterEach(() => frame.remove());
+
+    const settle = async (fixture: ComponentFixture<unknown>): Promise<void> => {
+        for (let i = 0; i < 4; i++) {
+            await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+            fixture.detectChanges();
+        }
+    };
+
+    it('fits the sheet again when its width changes, and not when only its height does', async () => {
+        const fixture = TestBed.createComponent(CoolmsEditorComponent);
+        const host = fixture.nativeElement as HTMLElement;
+        frame.appendChild(host);
+        fixture.componentRef.setInput('profile', 'document');
+        fixture.componentRef.setInput('pageGeometry', { width: '210mm', height: '297mm' });
+        fixture.componentInstance.content.set('<p>One</p>');
+        fixture.detectChanges();
+        await settle(fixture);
+        const fits = vi.spyOn(fixture.componentInstance as unknown as { fitSheet(): void }, 'fitSheet');
+
+        // Its height follows its content (the page), so it is changed on the host itself, as a redraw would change it.
+        const tall = host.getBoundingClientRect().height;
+        host.style.flex = 'none';
+        host.style.height = `${tall + 200}px`;
+        await settle(fixture);
+        expect(host.getBoundingClientRect().height, 'the host did change height').toBeGreaterThan(tall);
+        expect(fits).not.toHaveBeenCalled();
+
+        frame.style.width = '800px';
+        await settle(fixture);
+        expect(fits).toHaveBeenCalled();
     });
 });
