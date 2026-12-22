@@ -11,6 +11,10 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **An item stays in the list its file has it in**: the list's number (`data-list`) is kept on the item's paragraph and
+  saved as it came, through a split and a move to another level, until the paragraph leaves every list. It is not
+  carried into another document, where the number means another list. A paragraph taken out of the list its style names
+  (`data-list-off`) stays out of it until a style is chosen for it.
 - **A list item keeps the format a Word file gives its paragraph**: its style, spacing, indent, tab stops, mark and
   alignment, handed to the paragraph the item holds. Its spacing is drawn and laid out as the file shows it, a
   neighbour of the same style closes up where the file asks for that, and its left indent replaces the list's step.

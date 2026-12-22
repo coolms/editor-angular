@@ -5,6 +5,7 @@ import Text from '@tiptap/extension-text';
 import Heading from '@tiptap/extension-heading';
 import BulletList from '@tiptap/extension-bullet-list';
 import ListItem from '@tiptap/extension-list-item';
+import OrderedList from '@tiptap/extension-ordered-list';
 import History from '@tiptap/extension-history';
 import { CmsParagraphFormatExtension, paragraphFormatLook } from './paragraph-format-extension';
 import { readIndent, writeIndent } from './paragraph-indent';
@@ -166,6 +167,70 @@ describe("a paragraph's own format from a Word file", () => {
                 editor.chain().setTextSelection(4).insertContent('x').splitListItem('listItem').run();
                 editor.commands.setParagraphStyle('L');
                 expect(indents()).toEqual(['left:1080', 'left:1080']);
+            });
+        });
+
+        describe("the file's list an item is in", () => {
+            const open = (html: string): Editor => new Editor({
+                extensions: [Document, Paragraph, Text, Heading, BulletList, OrderedList, CmsListItem, History, CmsParagraphFormatExtension], content: html,
+            });
+            const lists = (of = editor): (string | null)[] => [...of.view.dom.querySelectorAll('p')].map((p) => p.getAttribute('data-list'));
+            const three = '<ul><li data-list="3">ab</li><li data-list="3">cd</li><li>ef</li></ul>';
+            const moved = (from: Editor, to: Editor): void => {
+                const slice = from.state.doc.slice(1, from.state.doc.content.size - 1);
+                const copied = from.view.serializeForClipboard(slice).dom.innerHTML;
+                expect(copied, 'the number itself is not on the clipboard').not.toContain('data-list="3"');
+                to.commands.setTextSelection(to.state.doc.content.size - 1);
+                to.view.pasteHTML(copied);
+            };
+
+            it('is saved as it came, on the paragraph of the item, and a list that is taken off stays off', () => {
+                editor = open(`${three}<p data-list-off="" data-style="L">p</p><h1 data-list-off="">h</h1>`);
+                expect(editor.getHTML()).toBe('<ul><li><p data-list="3">ab</p></li><li><p data-list="3">cd</p></li><li><p>ef</p></li></ul>'
+                    + '<p data-style="L" data-list-off="">p</p><h1 data-list-off="">h</h1>');
+            });
+
+            it('takes the new item of a split one, holds at another level and as another kind, and ends out of every list', () => {
+                editor = open(three);
+                editor.chain().setTextSelection(4).splitListItem('listItem').run();
+                expect(lists()).toEqual(['3', '3', '3', null]);
+                editor.commands.sinkListItem('listItem');
+                editor.chain().setTextSelection(3).toggleOrderedList().run();
+                expect(lists()).toEqual(['3', '3', '3', null]);
+                editor.commands.liftListItem('listItem');
+                expect(editor.getHTML()).toMatch(/^<p>a<\/p>/);
+                expect(lists().slice(1)).toEqual(['3', '3', null]);
+                editor.commands.undo();
+                expect(lists(), 'and back on undo').toEqual(['3', '3', '3', null]);
+            });
+
+            it('ends for an empty item left with Enter', () => {
+                editor = open('<ul><li data-list="3">ab</li></ul>');
+                editor.commands.setTextSelection(5);
+                editor.commands.enter();
+                editor.commands.enter();
+                expect(editor.getHTML()).toBe('<ul><li><p data-list="3">ab</p></li></ul><p></p>');
+            });
+
+            it('goes along with what is copied inside the document, and never into another one', () => {
+                editor = open(three);
+                moved(editor, editor);
+                expect(lists().filter((list) => list === '3')).toHaveLength(4);
+                expect(editor.getHTML()).not.toMatch(/data-list="(?!3")/);
+
+                const other = open('<p>x</p>');
+                moved(editor, other);
+                expect(other.getText()).toContain('cd');
+                expect(other.getHTML()).not.toContain('data-list');
+                other.destroy();
+            });
+
+            it('stays off through a split and as a heading, and comes back with a style the person chooses', () => {
+                editor = open('<p data-list-off="" data-style="L">ab</p>');
+                editor.chain().setTextSelection(2).splitBlock().toggleHeading({ level: 1 }).run();
+                expect(editor.getHTML()).toBe('<p data-style="L" data-list-off="">a</p><h1 data-style="L" data-list-off="">b</h1>');
+                editor.commands.setParagraphStyle('Numbered');
+                expect(editor.getHTML()).toBe('<p data-style="L" data-list-off="">a</p><h1 data-style="Numbered">b</h1>');
             });
         });
 
