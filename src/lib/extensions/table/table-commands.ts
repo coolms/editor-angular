@@ -161,6 +161,8 @@ export function setRowHeight(editor: Editor, points: number | null): boolean {
             // Null CLEARS, which is the only way back to "as tall as the
             // tallest cell" -- there is no separate button for unset.
             height: null !== points && points > 0 ? points : null,
+            // A row sized to its content ignores its height, so one given a height has it as a floor; an exact row stays exact.
+            heightRule: null !== points && points > 0 && 'exact' === node.attrs['heightRule'] ? 'exact' : null,
         }));
 
         return true;

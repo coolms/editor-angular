@@ -1,7 +1,15 @@
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
-import type { Editor } from '@tiptap/core';
+import { Editor } from '@tiptap/core';
+import Document from '@tiptap/extension-document';
+import Paragraph from '@tiptap/extension-paragraph';
+import Text from '@tiptap/extension-text';
+import { Table } from '@tiptap/extension-table';
+import TableCell from '@tiptap/extension-table-cell';
+import TableHeader from '@tiptap/extension-table-header';
+import { setRowHeight } from './table-commands';
+import { CmsTableRow } from './table-row';
 import { CoolmsEditorComponent } from '../../editor.component';
 import { EDITOR_MANIFEST_PROVIDER, type EditorToolbarNodeManifest } from '../../editor.types';
 import { provideCoolmsEditor } from '../../providers/provide-coolms-editor';
@@ -179,5 +187,91 @@ describe("a table from a file: its cells' lines, margins and spacing", () => {
             expect(editor.getHTML()).toContain('Stated');
             expect(editor.getHTML()).not.toMatch(/data-lines|style="[^"]*border/);
         });
+    });
+});
+
+describe('the height rule of a table row', () => {
+    let editor: Editor;
+    let sheet: HTMLStyleElement;
+    const open = (rows: string): HTMLElement => {
+        editor = new Editor({
+            extensions: [Document, Paragraph, Text, Table, CmsTableRow, TableCell, TableHeader],
+            content: `<table><tbody>${rows}</tbody></table>`,
+        });
+        document.body.append(editor.view.dom);
+        return editor.view.dom;
+    };
+    const heights = (): number[] => [...editor.view.dom.querySelectorAll('tr')].map((row) => Math.round(row.getBoundingClientRect().height));
+    const row = (attributes: string, text = 'one'): string => `<tr ${attributes}><td><p>${text}</p><p>two</p></td><th><p>x</p></th></tr>`;
+
+    beforeEach(() => {
+        sheet = document.createElement('style');
+        sheet.textContent = 'table { border-collapse: collapse } td, th { padding: 0 } td p, th p { margin: 0; line-height: 20px }';
+        document.head.append(sheet);
+    });
+    afterEach(() => {
+        editor.view.dom.remove();
+        editor.destroy();
+        sheet.remove();
+    });
+
+    it('is kept and written back, and one Word does not have is dropped', () => {
+        open(row('data-height="15" data-row-rule="exact"') + row('data-height="15" data-row-rule="auto"') + row('data-height="15" data-row-rule="tight"'));
+        const saved = [...new DOMParser().parseFromString(editor.getHTML(), 'text/html').querySelectorAll('tr')].map((tr) => tr.outerHTML.replace(/>.*/, '>'));
+        expect(saved).toEqual(['<tr data-row-rule="exact" data-height="15">', '<tr data-row-rule="auto" data-height="15">', '<tr data-height="15">']);
+        expect(editor.getHTML()).not.toContain('cms-exact-cell');
+    });
+
+    it('keeps an exact row at its height, a floor grows, and a row sized to its content ignores the height', () => {
+        open(row('data-height="15" data-row-rule="exact"') + row('data-height="15"') + row('data-height="60" data-row-rule="auto"') + row('data-height="60"'));
+        expect(heights()).toEqual([20, 40, 40, 80]);
+        const cut = editor.view.dom.querySelector('.cms-exact-cell') as HTMLElement;
+        expect([cut.scrollHeight, cut.getBoundingClientRect().height]).toEqual([40, 20]);
+    });
+
+    it('is typed in like any other row', () => {
+        const dom = open(row('data-height="15" data-row-rule="exact"', 'a'));
+        const text = dom.querySelector('.cms-exact-cell p')?.firstChild as Text;
+        text.data = 'ab';
+        (editor.view as unknown as { domObserver: { flush(): void } }).domObserver.flush();
+        expect(editor.getText()).toContain('ab');
+        editor.commands.setTextSelection(4);
+        editor.commands.insertContent('<p>new</p>');
+        expect([dom.querySelectorAll('.cms-exact-cell').length, dom.querySelectorAll('td .cms-exact-cell > p').length, heights()[0]]).toEqual([2, 3, 20]);
+    });
+
+    it('follows a change of the rule, there and back', () => {
+        open(row('data-height="15" data-row-rule="exact"'));
+        const rule = (heightRule: string | null): void => {
+            const tr = editor.state.doc.nodeAt(1);
+            editor.view.dispatch(editor.state.tr.setNodeMarkup(1, undefined, { ...tr?.attrs, heightRule }));
+        };
+        rule(null);
+        expect(heights()).toEqual([40]);
+        rule('exact');
+        expect(heights()).toEqual([20]);
+    });
+
+    it('leaves a cell that reaches into a row which may grow whole', () => {
+        const dom = open('<tr data-height="15" data-row-rule="exact"><td rowspan="2"><p>1</p><p>2</p><p>3</p></td><td><p>a</p><p>b</p></td></tr><tr><td><p>c</p></td></tr>');
+        const [tall, short] = [...dom.querySelectorAll('td')].map((cell) => cell.querySelector('.cms-exact-cell') !== null);
+        expect([tall, short]).toEqual([false, true]);
+        expect(heights().reduce((sum, height) => sum + height, 0)).toBe(60);
+    });
+
+    it('takes a height a person sets as a floor where the row was sized to its content, and as exact where it was exact', () => {
+        open(row('data-height="15" data-row-rule="auto"') + row('data-height="15" data-row-rule="exact"'));
+        const set = (at: number, points: number | null): unknown[] => {
+            editor.commands.setTextSelection(at);
+            setRowHeight(editor, points);
+            const { $from } = editor.state.selection;
+            const { height, heightRule } = $from.node(2).attrs;
+            return [height, heightRule];
+        };
+        expect(set(4, 45)).toEqual([45, null]);
+        const second = 1 + (editor.state.doc.nodeAt(1)?.nodeSize ?? 0);
+        expect(set(second + 3, 30)).toEqual([30, 'exact']);
+        expect(heights()).toEqual([60, 40]);
+        expect(set(second + 3, null)).toEqual([null, null]);
     });
 });

@@ -11,6 +11,9 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **A table row keeps its height rule** (`data-row-rule`, Word's `w:hRule`): an `exact` row stays at its height and
+  cuts what does not fit, in the drawing and in the layout, and an `auto` row is as tall as its content, whatever
+  height stands beside it. Needs `@coolms/document-engine` 0.1.0-alpha.10.
 - **A list item keeps the format a Word file gives its paragraph**: its style, spacing, indent, tab stops, mark and
   alignment, handed to the paragraph the item holds. Its spacing is drawn and laid out as the file shows it, a
   neighbour of the same style closes up where the file asks for that, and its left indent replaces the list's step.

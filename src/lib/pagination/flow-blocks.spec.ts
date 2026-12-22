@@ -33,7 +33,7 @@ describe('flowBlocksFromDoc', () => {
             table: { group: 'block', content: 'tableRow+', attrs: { float: { default: null } } },
             tableRow: {
                 content: 'tableCell+',
-                attrs: { height: { default: null }, repeatHeader: { default: false } },
+                attrs: { height: { default: null }, heightRule: { default: null }, repeatHeader: { default: false } },
             },
             tableCell: { content: 'block+', attrs: { colspan: { default: 1 }, rowspan: { default: 1 }, colwidth: { default: null } } },
             bulletList: { group: 'block', content: 'listItem+' },
@@ -323,6 +323,14 @@ describe('flowBlocksFromDoc', () => {
         // A row that states nothing must carry nothing: absent means "as tall
         // as the tallest cell", and a zero would mean a row nobody can see.
         expect(item.rows[1]?.heightPx).toBeUndefined();
+    });
+
+    it('says a row is exact where it states so, and leaves out the height of one sized to its content', () => {
+        const row = (heightRule: string | null): ProseMirrorNode =>
+            schema.node('tableRow', { height: 30, heightRule }, [schema.node('tableCell', null, [paragraph('x')])]);
+        const [item] = flowBlocksFromDoc(schema.node('doc', null, [schema.node('table', null, [row('exact'), row('auto'), row(null)])]), options());
+        if (undefined === item || !isFlowTable(item)) throw new Error('expected a table');
+        expect(item.rows.map(({ heightPx, heightRule }) => [heightPx, heightRule])).toEqual([[40, 'exact'], [undefined, undefined], [40, undefined]]);
     });
 
     it('counts a row as tall as the browser drew it when that is more than it states, never less', () => {

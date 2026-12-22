@@ -5,6 +5,7 @@ import type {
 import { flowFloatOf, readTableFloat, type FloatPage, type TableFloat } from '../extensions/table/table-float';
 import { tableWidthPx } from '../extensions/table/table-float-plugin';
 
+import { statedRowHeight } from '../extensions/table/table-row';
 import { PAGE_BREAK_NODE_NAME } from '../extensions/page-break/page-break-node';
 import { effectiveTabStops, parseTabTokens, type TabToken } from './tab-stops';
 import { documentSpacings, endStatesItsSpace } from '../extensions/paragraph-format/document-format';
@@ -724,11 +725,12 @@ function readTable(node: ProseMirrorNode, offset: number, options: Reading): Flo
         // and the .docx where the stated one does -- the two disagreeing about
         // the same table, which is the whole thing a paged editor exists to
         // prevent.
-        const attrs = rowNode.attrs as { height?: number | null; repeatHeader?: boolean };
-        // A stated height is a FLOOR (Word's atLeast): large text, spacing in a cell or a picture makes the row taller.
+        const attrs = rowNode.attrs as { repeatHeader?: boolean };
+        const rowHeight = statedRowHeight(rowNode);
+        // A stated height is a FLOOR (Word's atLeast) unless the row says it is exact: large text, spacing in a cell or a picture makes the row taller.
         // The row as the browser drew it is the other floor, so the engine never counts a row shorter than it shows
         // and a row that does not fit moves whole to the next page, never into the gap between them.
-        const stated = 'number' === typeof attrs.height && attrs.height > 0 ? attrs.height * PX_PER_POINT : 0;
+        const stated = (rowHeight?.points ?? 0) * PX_PER_POINT;
         const drawn = options.measureHeightAt(offset + 1 + rowOffset) ?? 0;
         const height = Math.max(stated, drawn) / PX_PER_POINT;
         rows.push({
@@ -744,6 +746,7 @@ function readTable(node: ProseMirrorNode, offset: number, options: Reading): Flo
             // (a row taller than a whole page still breaks: no page could hold it).
             cantSplit: true,
             ...('number' === typeof height && height > 0 ? { heightPx: height * PX_PER_POINT } : {}),
+            ...(true === rowHeight?.exact ? { heightRule: 'exact' as const } : {}),
         });
     });
 
