@@ -40,6 +40,6 @@ export function itemWithItsParagraph(item: HTMLElement): HTMLElement {
 /** The list item, read so that its paragraph keeps the format a file gives the item. */
 export const CmsListItem = ListItem.extend({
     parseHTML() {
-        return [{ tag: 'li', contentElement: (dom) => itemWithItsParagraph(dom as HTMLElement) }];
+        return [{ tag: 'li', contentElement: (dom) => itemWithItsParagraph(dom) }];
     },
 });
