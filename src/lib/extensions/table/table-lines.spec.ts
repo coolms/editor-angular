@@ -123,6 +123,45 @@ describe("a table from a file: its cells' lines, margins and spacing", () => {
             expect(editor.getHTML()).not.toMatch(/data-shown-spacing|style="[^"]*(margin|padding|border)/);
         });
 
+        it('draws a row at least as tall as its stated height, as the layout counts it, and writes back only the height', async () => {
+            // As dessert.docx's rows: a stated height (w:trHeight) over one line of text that alone is shorter.
+            const line = '<p data-shown-spacing="before:0 after:0 line:240:auto">';
+            const [stated, plain] = await mountWith('<table data-cell-margin-twips="0"><tbody>'
+                + '<tr data-height="60"><td>' + line + 'x</p></td></tr><tr><td>' + line + 'y</p></td></tr></tbody></table>');
+            const rowOf = (cell: HTMLElement): HTMLElement => cell.closest('tr') as HTMLElement;
+            expect(rowOf(stated).getBoundingClientRect().height).toBeGreaterThanOrEqual(80);
+            expect(rowOf(plain).getBoundingClientRect().height).toBeLessThan(40);
+            const editor = (fixture.componentInstance as unknown as { tiptap: Editor }).tiptap;
+            expect(editor.getHTML()).toContain('data-height="60"');
+            expect(editor.getHTML()).not.toMatch(/<tr[^>]*style=/);
+        });
+
+        it('draws a stated row height in a table written here too, and a taller row stays as tall as its text', async () => {
+            const [stated] = await mountWith('<table><tbody><tr data-height="60"><td><p>x</p></td></tr></tbody></table>');
+            expect((stated.closest('tr') as HTMLElement).getBoundingClientRect().height).toBeGreaterThanOrEqual(80);
+            const [tall] = await mountWith('<table><tbody><tr data-height="1"><td><p>one</p><p>two</p><p>three</p></td></tr></tbody></table>');
+            expect((tall.closest('tr') as HTMLElement).getBoundingClientRect().height).toBeGreaterThan(30);
+        });
+
+        it('draws a floating table with no space of its own, and a table in the text with its space', async () => {
+            const [cell] = await mountWith('<table><tbody><tr><td><p>x</p></td></tr></tbody></table>');
+            const table = cell.closest('table') as HTMLElement;
+            expect(getComputedStyle(table).marginBottom).not.toBe('0px');
+            // As the float plugin marks it once the page is laid out: on the table view's wrapper, or on the table.
+            (table.closest('.tableWrapper') ?? table).setAttribute('data-floating', '');
+            expect([getComputedStyle(table).marginTop, getComputedStyle(table).marginBottom]).toEqual(['0px', '0px']);
+        });
+
+        it('draws a table from a file with no space of its own, as Word does and as the layout counts it', async () => {
+            const [fromFile] = await mountWith('<table data-cell-margin-twips="0"><tbody><tr><td><p>x</p></td></tr></tbody></table>');
+            const table = fromFile.closest('table') as HTMLElement;
+            expect([getComputedStyle(table).marginTop, getComputedStyle(table).marginBottom]).toEqual(['0px', '0px']);
+            const [written] = await mountWith('<table><tbody><tr><td><p>x</p></td></tr></tbody></table>');
+            expect(getComputedStyle(written.closest('table') as HTMLElement).marginBottom, 'a table written here keeps its space').not.toBe('0px');
+            const editor = (fixture.componentInstance as unknown as { tiptap: Editor }).tiptap;
+            expect(editor.getHTML()).not.toMatch(/data-from-file/);
+        });
+
         it('never writes them back', async () => {
             await mount(true);
             const editor = (fixture.componentInstance as unknown as { tiptap: Editor }).tiptap;

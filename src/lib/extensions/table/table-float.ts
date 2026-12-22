@@ -162,6 +162,32 @@ export function pageAnchoredDownPx(float: TableFloat, marginTopPx: number, parag
 }
 
 /**
+ * How far below its margin CSS drew a floating table, measured against the paragraph it is anchored to (the first
+ * block after it that is neither floating nor a table, as flowBlocksFromDoc anchors it); 0 where it was not pushed or
+ * has no such paragraph.
+ *
+ * A table is moved down from its paragraph by a top margin, and a float's margin box, margin included, starts at its
+ * paragraph: where earlier floats leave that line too little room for its width, CSS moves the whole box down until
+ * they do, and the table with it (dessert.docx page 1: 22px). Taking the push off its margin puts it back: the box then
+ * starts where CSS lets it, and the table where the layout put it. Measure at full size (atFullSize).
+ */
+export function floatPushPx(wrapper: HTMLElement, downPx: number): number {
+    let anchor = wrapper.nextElementSibling;
+    while (anchor !== null && (anchor.hasAttribute('data-floating') || isTableElement(anchor))) {
+        anchor = anchor.nextElementSibling;
+    }
+    if (anchor === null) return 0;
+    const pushed = wrapper.getBoundingClientRect().top - anchor.getBoundingClientRect().top - downPx;
+
+    return pushed > 0 ? pushed : 0;
+}
+
+/** A table as the editor draws it: the table itself, or the wrapper the table view puts round it. */
+function isTableElement(element: Element): boolean {
+    return element.tagName === 'TABLE' || element.classList.contains('tableWrapper');
+}
+
+/**
  * How far down from its paragraph a table placed from the text is drawn: its own offset, but never higher than the top
  * margin of the page its paragraph is on, as the layout engine places it. A paragraph at the head of a page would
  * otherwise carry a lifted table up across the gap onto the page before.

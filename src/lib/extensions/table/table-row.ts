@@ -1,4 +1,7 @@
 import { TableRow } from '@tiptap/extension-table-row';
+import { Plugin } from '@tiptap/pm/state';
+import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import type { Node as PmNode } from '@tiptap/pm/model';
 
 /**
  * A table row that can carry a height.
@@ -27,7 +30,46 @@ import { TableRow } from '@tiptap/extension-table-row';
 /** The attribute a repeating header row carries. Mirrors `TableMapper::ROW_REPEAT_ATTRIBUTE`. */
 export const REPEAT_HEADER_ATTRIBUTE = 'data-repeat-header';
 
+/**
+ * A row's stated height, drawn: the browser draws the row at least that tall, as Word draws an at-least height and as
+ * the layout engine counts it (see flow-blocks). Without it the engine counted a dessert.docx row at 24px while the
+ * browser drew it at 19.7px, every table came out short, and what was anchored below it rode up.
+ *
+ * A decoration and not the rendered attribute, so the drawing never reaches the saved HTML: a CSS height on a table
+ * row is a floor, and text taller than it still makes the row taller.
+ */
+export function rowHeightDecorations(doc: PmNode): DecorationSet {
+    const drawn: Decoration[] = [];
+    doc.descendants((node, pos) => {
+        if (node.type.name !== 'tableRow') return !node.isTextblock;
+        const height = node.attrs['height'];
+        if (typeof height === 'number' && height > 0) {
+            drawn.push(Decoration.node(pos, pos + node.nodeSize, { style: `height: ${height}pt` }));
+        }
+        return true;
+    });
+    return DecorationSet.create(doc, drawn);
+}
+
+export function rowHeightPlugin(): Plugin<DecorationSet> {
+    return new Plugin<DecorationSet>({
+        state: {
+            init: (_, state) => rowHeightDecorations(state.doc),
+            apply: (tr, drawn) => (tr.docChanged ? rowHeightDecorations(tr.doc) : drawn),
+        },
+        props: {
+            decorations(state) {
+                return this.getState(state);
+            },
+        },
+    });
+}
+
 export const CmsTableRow = TableRow.extend({
+    addProseMirrorPlugins() {
+        return [...(this.parent?.() ?? []), rowHeightPlugin()];
+    },
+
     addAttributes() {
         return {
             ...this.parent?.(),
