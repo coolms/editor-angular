@@ -607,11 +607,16 @@ function readTable(node: ProseMirrorNode, offset: number, options: FlowOptions):
     // "this column is null wide" are different things, and an array cannot
     // tell them apart without leaning on undefined.
     const declared = new Map<number, number>();
+    // Grid column => the last row a cell merged down from above still covers there. A row below such a cell holds one
+    // cell fewer, and its cells stand in the columns after the covered one (the engine draws the place-holder).
+    const coveredUntil = new Map<number, number>();
+    let rowIndex = -1;
 
     node.forEach((rowNode, rowOffset) => {
         if (TABLE_ROW_NODE !== rowNode.type.name) {
             return;
         }
+        rowIndex++;
 
         const cells: FlowTableCell[] = [];
         let column = 0;
@@ -620,9 +625,18 @@ function readTable(node: ProseMirrorNode, offset: number, options: FlowOptions):
             // `colwidth` holds one entry per spanned column and a NULL for any
             // that has never been resized -- so a spanning cell can declare one
             // of its columns and leave the other to share out.
-            const attrs = cellNode.attrs as { colspan?: number; colwidth?: (number | null)[] | null };
+            const attrs = cellNode.attrs as { colspan?: number; rowspan?: number; colwidth?: (number | null)[] | null };
             const span = Math.max(1, attrs.colspan ?? 1);
+            const rowSpan = Math.max(1, attrs.rowspan ?? 1);
             const widths = attrs.colwidth ?? null;
+            while ((coveredUntil.get(column) ?? -1) >= rowIndex) {
+                column++;
+            }
+            if (rowSpan > 1) {
+                for (let index = 0; index < span; index++) {
+                    coveredUntil.set(column + index, rowIndex + rowSpan - 1);
+                }
+            }
 
             for (let index = 0; index < span; index++) {
                 const width = null === widths || index >= widths.length ? null : widths[index];
@@ -649,6 +663,7 @@ function readTable(node: ProseMirrorNode, offset: number, options: FlowOptions):
             cells.push({
                 blocks,
                 gridSpan: span,
+                ...(rowSpan > 1 ? { rowSpan } : {}),
                 ...(HEADER_CELL_NODE === cellNode.type.name ? { isHeader: true } : {}),
             });
             column += span;
