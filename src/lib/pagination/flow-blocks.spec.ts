@@ -32,7 +32,7 @@ describe('flowBlocksFromDoc', () => {
                 content: 'tableCell+',
                 attrs: { height: { default: null }, repeatHeader: { default: false } },
             },
-            tableCell: { content: 'block+' },
+            tableCell: { content: 'block+', attrs: { colspan: { default: 1 }, rowspan: { default: 1 }, colwidth: { default: null } } },
             // Produces no flow item, which is what makes the document's child
             // index and the block index diverge -- see 'row handles' below.
             pageBreak: { group: 'block' },
@@ -170,6 +170,31 @@ describe('flowBlocksFromDoc', () => {
      * from the .docx's, which is the one thing a paged editor must not do
      *.
      */
+    it('carries a cell merged down to the engine, and places the rows below past the column it covers', () => {
+        // A Word table's 3x3 with its first cell merged down two rows: the row below holds two cells, which stand in
+        // the second and third columns. Widths in px, one per column, as ProseMirror keeps them.
+        const cell = (text: string, attrs: Record<string, unknown> = {}): ProseMirrorNode =>
+            schema.node('tableCell', attrs, [paragraph(text)]);
+        const doc = schema.node('doc', null, [
+            schema.node('table', null, [
+                schema.node('tableRow', null, [cell('A', { rowspan: 2, colwidth: [100] }), cell('B'), cell('C')]),
+                schema.node('tableRow', null, [cell('B2', { colwidth: [150] }), cell('C2', { colwidth: [200] })]),
+                schema.node('tableRow', null, [cell('A3'), cell('B3'), cell('C3')]),
+            ]),
+        ]);
+
+        const [item] = flowBlocksFromDoc(doc, options());
+        if (undefined === item || !isFlowTable(item)) {
+            throw new Error('expected a table');
+        }
+
+        expect(item.rows[0]?.cells[0]?.rowSpan, 'the merge is stated on the cell that opens it').toBe(2);
+        expect(item.rows[0]?.cells[1]?.rowSpan, 'and nowhere else').toBeUndefined();
+        expect(item.rows[1]?.cells.length, 'the row below has one cell fewer').toBe(2);
+        // B2's width belongs to the second column, C2's to the third: the first is A's, covered from above.
+        expect(item.columnWidthsPx.slice(0, 3)).toEqual([100, 150, 200]);
+    });
+
     it('carries a row height through to the engine, points as px', () => {
         const doc = schema.node('doc', null, [
             schema.node('table', null, [
