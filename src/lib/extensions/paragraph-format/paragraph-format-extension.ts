@@ -55,7 +55,7 @@ function drawnFormat(doc: PmNode): Decoration[] {
             const left = twips === undefined ? null : twips / 20;
             lefts.set(node, left === null ? { pt: outer.pt, steps: outer.steps + 1 } : { pt: left, steps: 0 });
             draw(node, pos, left === null ? null
-                : { style: `margin-left: calc(${left - outer.pt}pt - ${outer.steps + 1} * var(--cms-list-step, 1.5em))` });
+                : { style: `margin-left: calc(${left - outer.pt}pt + ${-(outer.steps + 1)} * var(--cms-list-step, 1.5em))` });
         }
         if (!FORMATTED.includes(node.type.name)) return true;
         const indent = indents.get(pos) ?? null;
