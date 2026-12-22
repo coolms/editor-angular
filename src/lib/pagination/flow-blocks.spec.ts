@@ -17,12 +17,15 @@ import { defaultTabPx, effectiveTabStops, parseTabTokens } from './tab-stops';
  * is 14.6625px on a 17.8986px line with .75em (10.9969px) beneath it, and an h1
  * is 24px on a 28.8px line with .8em/.4em around it.
  */
+/** What a paragraph of a file carries besides its text: its spacing and what its runs inherit. */
+const FORMAT = Object.fromEntries(['ownSpacing', 'shownSpacing', 'shownSpacingFrom', 'inherited'].map((name) => [name, { default: null }]));
+
 describe('flowBlocksFromDoc', () => {
     const schema = new Schema({
         nodes: {
             doc: { content: 'block+' },
-            paragraph: { group: 'block', content: 'inline*' },
-            heading: { group: 'block', content: 'inline*', attrs: { level: { default: 1 } } },
+            paragraph: { group: 'block', content: 'inline*', attrs: { ...FORMAT } },
+            heading: { group: 'block', content: 'inline*', attrs: { level: { default: 1 }, ...FORMAT } },
             text: { group: 'inline' },
             // Enough of a table to exercise the row-height seam. Named exactly
             // as the editor's nodes are, because the mapper dispatches on those
@@ -41,8 +44,9 @@ describe('flowBlocksFromDoc', () => {
             // Named exactly as the editor names it: the mapper dispatches on
             // the mark's type name and a renamed one would prove nothing.
             coolmsTextStyle: {
-                attrs: { fontFamily: { default: null }, fontSize: { default: null } },
+                attrs: { fontFamily: { default: null }, fontSize: { default: null }, inherited: { default: null } },
             },
+            bold: {},
         },
     });
 
@@ -104,6 +108,52 @@ describe('flowBlocksFromDoc', () => {
         // missing from every page the engine filled.
         expect(block.style?.spaceAfterPx).toBe(10.9969);
         expect(block.style?.spaceBeforePx).toBe(0);
+    });
+
+    describe('what a file says of a paragraph', () => {
+        const shown = (value: string) => ({ shownSpacing: value, shownSpacingFrom: JSON.stringify(['P', '', '']) });
+        const cellOf = (inner: ProseMirrorNode): FlowBlock => {
+            const doc = schema.node('doc', null, [schema.node('table', null, [schema.node('tableRow', null, [schema.node('tableCell', null, [inner])])])]);
+            const table = flowBlocksFromDoc(doc, { ...options(), cellParagraphSpaceAfterPx: 10 })[0];
+            if (undefined === table || !isFlowTable(table)) throw new Error('expected a table');
+            return table.rows[0]!.cells[0]!.blocks[0] as FlowBlock;
+        };
+
+        it('states its line spacing as the file does, in the text and in a cell', () => {
+            const node = (): ProseMirrorNode => schema.node('paragraph', shown('before:0 after:160 line:278:auto'), [schema.text('x')]);
+            const body = blockAt(flowBlocksFromDoc(schema.node('doc', null, [node()]), options([BODY])), 0);
+            expect(body.style).toMatchObject({ lineSpacing: { twips: 278, rule: 'auto' } });
+            // In a cell each paragraph has its own space, not the one measured on the table's first paragraph.
+            expect(cellOf(node()).style).toMatchObject({ lineSpacing: { twips: 278, rule: 'auto' }, spaceBeforePx: 0, spaceAfterPx: 160 / 15 });
+            expect(cellOf(paragraph('x')).style).toEqual({ spaceAfterPx: 10 });
+        });
+
+        it('is measured in the font, size and weight its runs inherit, a run\'s own over them', () => {
+            const inherited = (fontSize: number, bold = false): string => JSON.stringify({ fontFamily: { ascii: 'Arial' }, fontSize, bold });
+            const block = cellOf(schema.node('paragraph', { inherited: inherited(9, true) }, [
+                schema.text('a'),
+                schema.text('b', [schema.mark('coolmsTextStyle', { fontSize: 18, inherited: inherited(12) })]),
+            ]));
+            expect(block.style).toMatchObject({ fontFamily: 'Arial', fontSizePx: 12, bold: true });
+            expect(block.spans[0]).toEqual({ text: 'a', at: 4 });
+            expect(block.spans[1]).toMatchObject({ fontFamily: 'Arial', fontSizePx: 24 });
+        });
+
+        it('names no family whose face is not loaded, in a cell too, and asks for the ones it inherits', () => {
+            const inner = schema.node('paragraph', { inherited: JSON.stringify({ fontFamily: { ascii: 'Arial' }, fontSize: 9 }) }, [schema.text('a')]);
+            const doc = schema.node('doc', null, [schema.node('table', null, [schema.node('tableRow', null, [schema.node('tableCell', null, [inner])])])]);
+            const table = flowBlocksFromDoc(doc, { ...options(), faceIsLoaded: () => false })[0];
+            if (undefined === table || !isFlowTable(table)) throw new Error('expected a table');
+            expect((table.rows[0]!.cells[0]!.blocks[0] as FlowBlock).style).toEqual({ fontSizePx: 12 });
+            expect(fontFamiliesIn(doc)).toEqual(['Arial']);
+        });
+
+        it('leaves the weight of an unmarked run to its heading', () => {
+            const doc = schema.node('doc', null, [schema.node('heading', { level: 1 }, [schema.text('a'), schema.text('b', [schema.mark('bold')])])]);
+            const { spans, style } = blockAt(flowBlocksFromDoc(doc, options([H1])), 0);
+            expect(style?.bold).toBe(true);
+            expect(spans.map((span) => span.bold)).toEqual([undefined, true]);
+        });
     });
 
     it('carries a heading’s own size and weight, but NOT a line height', () => {

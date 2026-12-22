@@ -766,6 +766,12 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
             font-synthesis: none;
         }
 
+        /* The line spacing a paragraph states, until the layout has measured
+         * its line (the rule after this one). */
+        .ProseMirror [data-stated-line] {
+            line-height: var(--cms-stated-line);
+        }
+
         /* The line box the ENGINE computed, drawn.
          *
          * Set per block by repaginate(), which is also what puts the attribute

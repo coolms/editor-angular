@@ -12,7 +12,7 @@ import Blockquote from '@tiptap/extension-blockquote';
 import Link from '@tiptap/extension-link';
 import Document from '@tiptap/extension-document';
 import Paragraph from '@tiptap/extension-paragraph';
-import { paragraphSpacingAttribute } from '../extensions/table/table-from-file';
+import { shownSpacingAttributes } from '../extensions/paragraph-format/paragraph-spacing';
 import Text from '@tiptap/extension-text';
 import History from '@tiptap/extension-history';
 import { Gapcursor } from '@tiptap/extension-gapcursor';
@@ -111,8 +111,8 @@ export function provideCoolmsEditor(): Provider[] {
                 // (e.g. nobody enabled lists), the resolver simply won't
                 // pick the factory.
                 extensions.register('document',    () => Document);
-                // A paragraph in a table from a file carries its spacing, for drawing alone (table-from-file).
-                extensions.register('paragraph',   () => Paragraph.extend({ addAttributes() { return { ...this.parent?.(), ...paragraphSpacingAttribute() }; } }));
+                // A paragraph and a heading of a file carry the spacing they show, for drawing alone (paragraph-spacing).
+                extensions.register('paragraph',   () => Paragraph.extend({ addAttributes() { return { ...this.parent?.(), ...shownSpacingAttributes() }; } }));
                 extensions.register('text',        () => Text);
                 // hardBreak enables Shift+Enter -> `<br>` (soft line break)
                 // inside the current block. Always seeded by editor.component.
@@ -146,7 +146,7 @@ export function provideCoolmsEditor(): Provider[] {
                 // Multi-language code tabs -- container of codeBlock+ rendered
                 // as a tabbed `<div class="code-tabs">`.
                 extensions.register('codeTabs',    () => CodeTabsNode);
-                extensions.register('heading',     () => Heading);
+                extensions.register('heading',     () => Heading.extend({ addAttributes() { return { ...this.parent?.(), ...shownSpacingAttributes() }; } }));
                 extensions.register('bulletList',  () => BulletList);
                 extensions.register('orderedList', () => OrderedList);
                 extensions.register('listItem',    () => ListItem);

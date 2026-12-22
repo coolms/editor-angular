@@ -1,19 +1,13 @@
 import { Extension } from '@tiptap/core';
 import { Plugin } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import { paragraphSpacing, readSpacing, spacingLook, writeSpacing, type ParagraphSpacing } from './paragraph-spacing';
 
 /** The node types a paragraph's own format may sit on. */
 const FORMATTED = ['paragraph', 'heading'];
 
 /** Word's step for Increase and Decrease indent: half an inch, in twips. */
 export const INDENT_STEP_TWIPS = 720;
-
-/** A paragraph's own spacing, `before:N after:N line:N:auto|exact|atLeast`, any part left out. */
-export interface ParagraphSpacing {
-    readonly before?: number;
-    readonly after?: number;
-    readonly line?: { readonly value: number; readonly rule: 'auto' | 'exact' | 'atLeast' };
-}
 
 /** A paragraph's own indent, `left:N right:N firstLine:N|hanging:N`, in twips, any part left out. */
 export interface ParagraphIndent {
@@ -24,30 +18,6 @@ export interface ParagraphIndent {
 }
 
 const NUMBER = /^\d{1,5}$/;
-
-/** The spacing a value states, or null where it is not one this reads. */
-export function readSpacing(value: string | null | undefined): ParagraphSpacing | null {
-    if (typeof value !== 'string' || value.trim() === '') return null;
-    const out: { before?: number; after?: number; line?: ParagraphSpacing['line'] } = {};
-    for (const part of value.trim().split(/\s+/)) {
-        const [key, number, rule] = part.split(':');
-        if (!NUMBER.test(number ?? '')) return null;
-        if ((key === 'before' || key === 'after') && rule === undefined) out[key] = Number(number);
-        else if (key === 'line' && (rule === 'auto' || rule === 'exact' || rule === 'atLeast')) out.line = { value: Number(number), rule };
-        else return null;
-    }
-    return out;
-}
-
-/** The value of a spacing, the parts it states in order; null for none. */
-export function writeSpacing(spacing: ParagraphSpacing): string | null {
-    const parts = [
-        spacing.before === undefined ? null : `before:${spacing.before}`,
-        spacing.after === undefined ? null : `after:${spacing.after}`,
-        spacing.line === undefined ? null : `line:${spacing.line.value}:${spacing.line.rule}`,
-    ].filter((p): p is string => p !== null);
-    return parts.length === 0 ? null : parts.join(' ');
-}
 
 /** The indent a value states, or null where it is not one this reads (first line and hanging are never both). */
 export function readIndent(value: string | null | undefined): ParagraphIndent | null {
@@ -70,21 +40,19 @@ export function writeIndent(indent: ParagraphIndent): string | null {
     return parts.length === 0 ? null : parts.join(' ');
 }
 
-/** What a paragraph's own spacing and indent look like on the page; drawn, never saved. */
-export function paragraphFormatStyle(spacing: ParagraphSpacing | null, indent: ParagraphIndent | null): string | null {
+/** The styles that draw a paragraph's own indent on the page; drawn, never saved. */
+function indentStyles(indent: ParagraphIndent | null): string[] {
     const drawn: string[] = [];
-    if (spacing?.before !== undefined) drawn.push(`margin-top: ${spacing.before / 20}pt`);
-    if (spacing?.after !== undefined) drawn.push(`margin-bottom: ${spacing.after / 20}pt`);
-    if (spacing?.line !== undefined) {
-        const { value, rule } = spacing.line;
-        drawn.push(rule === 'auto' ? `line-height: ${Math.round((value / 240) * 1000) / 1000}`
-            : rule === 'exact' ? `line-height: ${value / 20}pt` : `line-height: max(1.15em, ${value / 20}pt)`);
-    }
     if (indent?.left !== undefined) drawn.push(`margin-left: ${indent.left / 20}pt`);
     if (indent?.right !== undefined) drawn.push(`margin-right: ${indent.right / 20}pt`);
     if (indent?.firstLine !== undefined) drawn.push(`text-indent: ${indent.firstLine / 20}pt`);
     if (indent?.hanging !== undefined) drawn.push(`text-indent: -${indent.hanging / 20}pt`);
-    return drawn.length === 0 ? null : drawn.join('; ');
+    return drawn;
+}
+
+/** What a paragraph's spacing and own indent look like on the page: attributes that are drawn, never saved. */
+export function paragraphFormatLook(spacing: ParagraphSpacing | null, indent: ParagraphIndent | null): Record<string, string> | null {
+    return spacingLook(spacing, indentStyles(indent));
 }
 
 declare module '@tiptap/core' {
@@ -172,10 +140,12 @@ export const CmsParagraphFormatExtension = Extension.create({
             props: {
                 decorations: (state) => {
                     const drawn: Decoration[] = [];
-                    state.doc.descendants((node, pos) => {
+                    state.doc.descendants((node, pos, parent) => {
                         if (!FORMATTED.includes(node.type.name)) return true;
-                        const style = paragraphFormatStyle(readSpacing(node.attrs['ownSpacing'] as string | null), readIndent(node.attrs['ownIndent'] as string | null));
-                        if (style !== null) drawn.push(Decoration.node(pos, pos + node.nodeSize, { style }));
+                        // A list lays its items out with the space the list has, so an item shows only its own.
+                        const spacing = parent?.type.name === 'listItem' ? readSpacing(node.attrs['ownSpacing'] as string | null) : paragraphSpacing(node);
+                        const look = paragraphFormatLook(spacing, readIndent(node.attrs['ownIndent'] as string | null));
+                        if (look !== null) drawn.push(Decoration.node(pos, pos + node.nodeSize, look));
                         return false;
                     });
                     return DecorationSet.create(state.doc, drawn);
