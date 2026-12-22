@@ -5,7 +5,8 @@ import Text from '@tiptap/extension-text';
 import Heading from '@tiptap/extension-heading';
 import BulletList from '@tiptap/extension-bullet-list';
 import ListItem from '@tiptap/extension-list-item';
-import { CmsParagraphFormatExtension, paragraphFormatStyle, readIndent, readSpacing, writeIndent, writeSpacing } from './paragraph-format-extension';
+import { CmsParagraphFormatExtension, paragraphFormatLook, readIndent, writeIndent } from './paragraph-format-extension';
+import { readSpacing, shownSpacingAttributes, writeSpacing } from './paragraph-spacing';
 import { ParagraphFormatHandler } from '../../actions/paragraph-format.handler';
 
 describe("a paragraph's own format from a Word file", () => {
@@ -18,7 +19,7 @@ describe("a paragraph's own format from a Word file", () => {
             expect(readSpacing(bad) ?? readIndent(bad), bad).toBeNull();
         }
         expect(readIndent('firstLine:200 hanging:200')).toBeNull();
-        expect(paragraphFormatStyle({ before: 240 }, { left: 720, firstLine: 360 })).toBe('margin-top: 12pt; margin-left: 36pt; text-indent: 18pt');
+        expect(paragraphFormatLook({ before: 240 }, { left: 720, firstLine: 360 })).toEqual({ style: 'margin-top: 12pt; margin-left: 36pt; text-indent: 18pt' });
     });
 
     describe('in the editor', () => {
@@ -36,6 +37,59 @@ describe("a paragraph's own format from a Word file", () => {
             const p = editor.view.dom.querySelector('p') as HTMLElement;
             expect([p.style.marginTop, p.style.marginLeft]).toEqual(['12pt', '36pt']);
             expect(editor.getHTML()).not.toContain('margin');
+        });
+
+        describe('the spacing the file shows', () => {
+            const shown = { addAttributes(this: { parent?: () => object }) { return { ...this.parent?.(), ...shownSpacingAttributes() }; } };
+            const open = (html: string): Editor => new Editor({
+                extensions: [Document, Paragraph.extend(shown), Text, Heading.extend(shown), BulletList, ListItem, CmsParagraphFormatExtension],
+                content: html,
+            });
+            const look = (selector = 'p'): string[] => {
+                const { style } = editor.view.dom.querySelector(selector) as HTMLElement;
+                return [style.marginTop, style.marginBottom, style.getPropertyValue('--cms-stated-line').trim()];
+            };
+
+            it('is drawn on a paragraph and a heading of the body, and never saved', () => {
+                editor = open('<h1 data-shown-spacing="before:240 after:80 line:278:auto">t</h1><p data-shown-spacing="before:0 after:160 line:278:auto">x</p>');
+                expect(look('h1')).toEqual(['12pt', '4pt', '1.39']);
+                expect(look()).toEqual(['0pt', '8pt', '1.39']);
+                expect(editor.getHTML()).toBe('<h1>t</h1><p>x</p>');
+            });
+
+            it('gives way to line spacing a person sets, and keeps the space before and after', () => {
+                editor = open('<p data-shown-spacing="before:0 after:160 line:278:auto">x</p>');
+                editor.commands.setTextSelection(1);
+                editor.commands.setLineSpacing(480);
+                expect(look()).toEqual(['0pt', '8pt', '2.4']);
+                editor.commands.setLineSpacing(null);
+                expect(look()).toEqual(['0pt', '8pt', '1.39']);
+            });
+
+            it('no longer knows a part the paragraph stated itself and states no more', () => {
+                editor = open('<p data-spacing="line:480:auto" data-shown-spacing="before:0 after:160 line:480:auto">x</p>');
+                editor.commands.setTextSelection(1);
+                editor.commands.setLineSpacing(null);
+                expect(look()).toEqual(['0pt', '8pt', '']);
+            });
+
+            it('is not carried to another style or to a heading, and comes back when that is undone', () => {
+                editor = open('<p data-style="Body" data-shown-spacing="before:0 after:160 line:278:auto">x</p>');
+                editor.commands.setTextSelection(1);
+                editor.commands.setParagraphStyle('Quote');
+                expect(look()).toEqual(['', '', '']);
+                editor.commands.setParagraphStyle('Body');
+                expect(look()).toEqual(['0pt', '8pt', '1.39']);
+                editor.commands.setNode('heading', { level: 2 });
+                expect(look('h2')).toEqual(['', '', '']);
+            });
+
+            it('stays with both halves of a split paragraph, and is left to the list in a list item', () => {
+                editor = open('<p data-shown-spacing="before:0 after:160 line:278:auto">ab</p><ul><li><p data-shown-spacing="before:0 after:160 line:278:auto">c</p></li></ul>');
+                editor.chain().setTextSelection(2).splitBlock().run();
+                expect(look('p + p')).toEqual(['0pt', '8pt', '1.39']);
+                expect(look('li p')).toEqual(['', '', '']);
+            });
         });
 
         it('moves a paragraph in by half an inch a press and back out, never past the margin, and leaves a list item to its list', () => {

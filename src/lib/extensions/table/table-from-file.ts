@@ -1,37 +1,12 @@
 import type { Node as PmNode } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import { paragraphSpacing, spacingLook } from '../paragraph-format/paragraph-spacing';
 import { cellLinesStyle } from './table-lines';
 import { readOwnLines, SIDES } from './cell-borders';
 
-/** A paragraph's spacing in a cell as it shows after the style chain (`data-shown-spacing`, never saved): `before:0 after:160 line:259:auto` (twips; auto in 240ths). */
-export const PARAGRAPH_SPACING_ATTRIBUTE = 'data-shown-spacing';
-
 /** Word's cell margins where the file says nothing: none above and below, 108 twips (0.19 cm) at the sides. */
 export const WORD_CELL_MARGIN_TWIPS = { vertical: 0, horizontal: 108 } as const;
-
-/** The style of a paragraph's spacing, or null where the value is not one this reads. */
-export function paragraphSpacingStyle(value: string): string | null {
-    const match = /^before:(\d{1,5}) after:(\d{1,5})(?: line:(\d{1,5}):(auto|exact|atLeast))?$/.exec(value.trim());
-    if (match === null) return null;
-    const drawn = [`margin-top: ${Number(match[1]) / 20}pt`, `margin-bottom: ${Number(match[2]) / 20}pt`];
-    if (match[3] !== undefined) {
-        const line = Number(match[3]);
-        drawn.push(match[4] === 'auto'
-            ? `line-height: ${Math.round((line / 240) * 1000) / 1000}`
-            : match[4] === 'exact' ? `line-height: ${line / 20}pt` : `line-height: max(1.15em, ${line / 20}pt)`);
-    }
-    return drawn.join('; ');
-}
-
-/** The attribute that holds a paragraph's spacing while a document is open; for drawing alone, never written back. */
-export const paragraphSpacingAttribute = () => ({
-    shownSpacing: {
-        default: null as string | null,
-        parseHTML: (element: HTMLElement): string | null => element.getAttribute(PARAGRAPH_SPACING_ATTRIBUTE),
-        renderHTML: (): Record<string, string> => ({}),
-    },
-});
 
 /** Whether a table comes from a file: it states one of its own facts, or one of its cells states its lines. */
 function isFromFile(table: PmNode): boolean {
@@ -102,8 +77,8 @@ export function tableFromFilePlugin(): Plugin {
                             return true;
                         }
                         if (node.type.name === 'paragraph' && parent !== null && (parent.type.name === 'tableCell' || parent.type.name === 'tableHeader')) {
-                            const spacing = typeof node.attrs['shownSpacing'] === 'string' ? paragraphSpacingStyle(node.attrs['shownSpacing']) : null;
-                            if (spacing !== null) drawn.push(Decoration.node(at, at + node.nodeSize, { style: spacing }));
+                            const look = spacingLook(paragraphSpacing(node));
+                            if (look !== null) drawn.push(Decoration.node(at, at + node.nodeSize, look));
                             return false;
                         }
                         return true;

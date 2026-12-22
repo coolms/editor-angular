@@ -7,6 +7,8 @@ import { tableWidthPx } from '../extensions/table/table-float-plugin';
 
 import { PAGE_BREAK_NODE_NAME } from '../extensions/page-break/page-break-node';
 import { effectiveTabStops, parseTabTokens, type TabToken } from './tab-stops';
+import { paragraphSpacing, readSpacing, type ParagraphSpacing } from '../extensions/paragraph-format/paragraph-spacing';
+import { parseInherited, type InheritedRunValues } from '../inherited-run-values';
 
 /**
  * Turning the editor's document into the engine's flow model.
@@ -75,6 +77,7 @@ const OPAQUE_NODES = new Set(['callout', 'gridLayout']);
  * px like everything else here. One conversion, at the seam between them.
  */
 const PX_PER_POINT = 96 / 72;
+const TWIPS_PER_PX = 15;
 
 /**
  * The typographic box the browser gave a top-level block.
@@ -398,6 +401,7 @@ function readBlock(
     spaceAfterPx = 0,
     faceIsLoaded?: (family: string) => boolean,
     tabs?: TabSource,
+    spacing: ParagraphSpacing | null = paragraphSpacing(node),
 ): FlowBlock {
     // `offset + 1` steps inside the block, where its first child sits.
     const contentStart = offset + 1;
@@ -412,19 +416,48 @@ function readBlock(
 
         spans.push({
             text: child.text,
-            bold: child.marks.some((mark) => BOLD_MARKS.has(mark.type.name)),
-            italic: child.marks.some((mark) => ITALIC_MARKS.has(mark.type.name)),
+            // Said only when on: a run that is not marked takes its block's weight, a heading's or its style's.
+            ...(child.marks.some((mark) => BOLD_MARKS.has(mark.type.name)) ? { bold: true } : {}),
+            ...(child.marks.some((mark) => ITALIC_MARKS.has(mark.type.name)) ? { italic: true } : {}),
             at: contentStart + childOffset,
             ...runStyle(child, faceIsLoaded),
         });
     });
 
-    const style = { ...(0 === spaceAfterPx ? {} : { spaceAfterPx }), ...(undefined === tabs ? {} : tabStylesOf(node, tabs)) };
+    const style: BlockStyle & { lineSpacing?: { twips: number; rule: 'auto' | 'exact' | 'atLeast' } } = {
+        ...(0 === spaceAfterPx ? {} : { spaceAfterPx }),
+        ...fontStyle(parseInherited(node.attrs['inherited'] as string | null | undefined), faceIsLoaded),
+        ...(spacing?.before === undefined ? {} : { spaceBeforePx: spacing.before / TWIPS_PER_PX }),
+        ...(spacing?.after === undefined ? {} : { spaceAfterPx: spacing.after / TWIPS_PER_PX }),
+        ...(spacing?.line === undefined ? {} : { lineSpacing: { twips: spacing.line.value, rule: spacing.line.rule } }),
+        ...(undefined === tabs ? {} : tabStylesOf(node, tabs)),
+    };
 
     return {
         spans,
         at: contentStart,
         ...(0 === Object.keys(style).length ? {} : { style }),
+    };
+}
+
+/**
+ * What a paragraph, or a run with a character style, inherits from the file: the font, size and weight its text is
+ * drawn in where it sets none itself. A family whose face is not loaded is not named, as for a run's own.
+ */
+function fontStyle(
+    inherited: InheritedRunValues | null,
+    faceIsLoaded?: (family: string) => boolean,
+): { fontFamily?: string; fontSizePx?: number; bold?: boolean; italic?: boolean } {
+    if (null === inherited) {
+        return {};
+    }
+    const { fontFamily, fontSize, bold, italic } = inherited;
+
+    return {
+        ...(null !== fontFamily && (undefined === faceIsLoaded || faceIsLoaded(fontFamily)) ? { fontFamily } : {}),
+        ...(null === fontSize ? {} : { fontSizePx: fontSize * PX_PER_POINT }),
+        ...(bold ? { bold } : {}),
+        ...(italic ? { italic } : {}),
     };
 }
 
@@ -455,13 +488,13 @@ function tabStylesOf(node: ProseMirrorNode, tabs: TabSource): { tabStops?: TabSt
 function runStyle(
     node: ProseMirrorNode,
     faceIsLoaded?: (family: string) => boolean,
-): { fontFamily?: string; fontSizePx?: number } {
+): { fontFamily?: string; fontSizePx?: number; bold?: boolean; italic?: boolean } {
     const mark = node.marks.find((candidate) => TEXT_STYLE_MARK === candidate.type.name);
     if (undefined === mark) {
         return {};
     }
 
-    const attrs = mark.attrs as { fontFamily?: string | null; fontSize?: number | null };
+    const attrs = mark.attrs as { fontFamily?: string | null; fontSize?: number | null; inherited?: string | null };
     const family = 'string' === typeof attrs.fontFamily && '' !== attrs.fontFamily.trim()
         ? attrs.fontFamily.trim()
         : null;
@@ -471,6 +504,7 @@ function runStyle(
     const usable = null !== family && (undefined === faceIsLoaded || faceIsLoaded(family));
 
     return {
+        ...fontStyle(parseInherited(attrs.inherited), faceIsLoaded),
         ...(usable && null !== family ? { fontFamily: family } : {}),
         ...(null === sizePt ? {} : { fontSizePx: sizePt * PX_PER_POINT }),
     };
@@ -487,9 +521,11 @@ export function fontFamiliesIn(doc: ProseMirrorNode): string[] {
     const found = new Set<string>();
 
     doc.descendants((node) => {
-        const family = runStyle(node).fontFamily;
-        if (undefined !== family) {
-            found.add(family);
+        // A run's own family, and the one its paragraph or its character style gives the runs that name none.
+        for (const { fontFamily } of [runStyle(node), fontStyle(parseInherited(node.attrs['inherited'] as string | null | undefined))]) {
+            if (undefined !== fontFamily) {
+                found.add(fontFamily);
+            }
         }
 
         return true;
@@ -540,6 +576,8 @@ function readList(
                 options.listParagraphSpaceAfterPx,
                 options.faceIsLoaded,
                 options.tabs,
+                // Drawn with its own spacing alone (paragraph-format-extension), so laid out with it.
+                readSpacing(child.attrs['ownSpacing'] as string | null | undefined),
             );
             blocks.push({
                 ...block,
@@ -655,7 +693,7 @@ function readTable(node: ProseMirrorNode, offset: number, options: FlowOptions):
                     paragraph,
                     cellStart + 1 + paragraphOffset,
                     options.cellParagraphSpaceAfterPx,
-                    undefined,
+                    options.faceIsLoaded,
                     options.tabs,
                 ));
             });

@@ -6,7 +6,8 @@ import { CoolmsEditorComponent } from '../../editor.component';
 import { EDITOR_MANIFEST_PROVIDER, type EditorToolbarNodeManifest } from '../../editor.types';
 import { provideCoolmsEditor } from '../../providers/provide-coolms-editor';
 import { cellLinesStyle } from './table-lines';
-import { paragraphSpacingStyle } from './table-from-file';
+import { readSpacing, spacingLook } from '../paragraph-format/paragraph-spacing';
+import { lineBoxKey } from '../../pagination/pagination-extension';
 
 describe("a table from a file: its cells' lines, margins and spacing", () => {
     it('are drawn side by side as stated; a side without a line gives way to its neighbour', () => {
@@ -25,11 +26,13 @@ describe("a table from a file: its cells' lines, margins and spacing", () => {
     });
 
     it('reads a paragraph\'s spacing in points, and nothing that is not spacing', () => {
-        expect(paragraphSpacingStyle('before:0 after:160 line:259:auto')).toBe('margin-top: 0pt; margin-bottom: 8pt; line-height: 1.079');
-        expect(paragraphSpacingStyle('before:20 after:0 line:280:exact')).toBe('margin-top: 1pt; margin-bottom: 0pt; line-height: 14pt');
-        expect(paragraphSpacingStyle('before:0 after:0 line:300:atLeast')).toBe('margin-top: 0pt; margin-bottom: 0pt; line-height: max(1.15em, 15pt)');
-        for (const value of ['', 'before:1', 'before:0 after:0 line:240:url(x)', 'before:0;color:red after:0']) {
-            expect(paragraphSpacingStyle(value), value).toBeNull();
+        const look = (value: string): string | undefined => spacingLook(readSpacing(value))?.['style'];
+        expect(look('before:0 after:160 line:259:auto')).toBe('margin-top: 0pt; margin-bottom: 8pt; --cms-stated-line: 1.295');
+        expect(look('before:0 after:0 line:240:auto')).toBe('margin-top: 0pt; margin-bottom: 0pt; --cms-stated-line: normal');
+        expect(look('before:20 after:0 line:280:exact')).toBe('margin-top: 1pt; margin-bottom: 0pt; --cms-stated-line: 14pt');
+        expect(look('before:0 after:0 line:300:atLeast')).toBe('margin-top: 0pt; margin-bottom: 0pt; --cms-stated-line: max(1.2em, 15pt)');
+        for (const value of ['', 'before:0 after:0 line:240:url(x)', 'before:0;color:red after:0']) {
+            expect(readSpacing(value), value).toBeNull();
         }
     });
 
@@ -118,7 +121,15 @@ describe("a table from a file: its cells' lines, margins and spacing", () => {
             const [cell] = await mountWith('<table data-cell-margin-twips="0"><tbody><tr><td><p data-shown-spacing="before:120 after:0 line:360:auto">x</p></td></tr></tbody></table>');
             const p = cell.querySelector('p') as HTMLElement;
             expect([getComputedStyle(p).marginTop, getComputedStyle(p).marginBottom]).toEqual(['8px', '0px']);
-            expect(p.style.lineHeight).toBe('1.5');
+            expect(p.style.getPropertyValue('--cms-stated-line')).toBe('1.8');
+            expect(p.hasAttribute('data-stated-line')).toBe(true);
+            // Until the layout has measured the line the stated one is drawn (1.5 of a font line); then the measured one is.
+            expect(Number.parseFloat(getComputedStyle(p).lineHeight)).toBeCloseTo(1.8 * Number.parseFloat(getComputedStyle(p).fontSize), 1);
+            const view = (fixture.componentInstance as unknown as { tiptap: Editor }).tiptap.view;
+            let at = -1;
+            view.state.doc.descendants((node, pos) => { if (node.type.name === 'paragraph' && at < 0) at = pos; });
+            view.dispatch(view.state.tr.setMeta(lineBoxKey, [{ pos: at, heightPx: 37 }]));
+            expect(getComputedStyle(cell.querySelector('p') as HTMLElement).lineHeight).toBe('37px');
             const editor = (fixture.componentInstance as unknown as { tiptap: Editor }).tiptap;
             expect(editor.getHTML()).not.toMatch(/data-shown-spacing|style="[^"]*(margin|padding|border)/);
         });
