@@ -3,6 +3,7 @@ import type { Node as PmNode } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { documentSpacings, endStatesItsSpace, isList, LIST_ITEM } from './document-format';
+import { LIST_ATTRIBUTE, LIST_OFF_ATTRIBUTE, ownListsPlugin } from './file-list';
 import { levelChangePlugin } from './list-level';
 import { readIndent, writeIndent, type ParagraphIndent } from './paragraph-indent';
 import { emptyParagraphLook, MARK_ATTRIBUTE, markStyles, typeAsMarkPlugin } from './paragraph-mark';
@@ -89,9 +90,10 @@ declare module '@tiptap/core' {
 
 /**
  * A paragraph's own format from a Word file: its paragraph style (`data-style`, the file's style id), its own spacing
- * (`data-spacing`), its own indent (`data-indent`), its own tab stops (`data-tabs`) and what its mark states
- * (`data-mark`). All are read and written back as they stand, so a save sends what the file said and what the person
- * changed; what they look like is drawn over the page and never saved.
+ * (`data-spacing`), its own indent (`data-indent`), its own tab stops (`data-tabs`), what its mark states
+ * (`data-mark`), the file's list it is an item of (`data-list`) and whether it is taken out of its style's list
+ * (`data-list-off`). All are read and written back as they stand, so a save sends what the file said and what the
+ * person changed; what they look like is drawn over the page and never saved.
  */
 export const CmsParagraphFormatExtension = Extension.create({
     name: 'cmsParagraphFormat',
@@ -116,14 +118,23 @@ export const CmsParagraphFormatExtension = Extension.create({
                 ownTabs: attribute('ownTabs', 'data-tabs'),
                 // Both halves of a split paragraph keep it, as in Word: each has a mark of the same look.
                 paragraphMark: attribute('paragraphMark', MARK_ATTRIBUTE),
+                // Both halves of a split item stay in its list, as in Word.
+                fileList: attribute('fileList', LIST_ATTRIBUTE),
+                listOff: {
+                    default: false,
+                    parseHTML: (element: HTMLElement): boolean => element.hasAttribute(LIST_OFF_ATTRIBUTE),
+                    renderHTML: (attrs: Record<string, unknown>): Record<string, string> =>
+                        attrs['listOff'] === true ? { [LIST_OFF_ATTRIBUTE]: '' } : {},
+                },
             },
         }];
     },
 
     addCommands() {
         return {
+            // A style chosen anew brings its list with it, as in Word, also where the old one's was taken off.
             setParagraphStyle: (styleId: string | null) => ({ commands }) =>
-                FORMATTED.map(type => commands.updateAttributes(type, { paragraphStyle: styleId })).some(Boolean),
+                FORMATTED.map(type => commands.updateAttributes(type, { paragraphStyle: styleId, listOff: false })).some(Boolean),
             setLineSpacing: (line: number | null) => ({ tr, state, dispatch }) => {
                 let changed = false;
                 state.doc.nodesBetween(state.selection.from, state.selection.to, (node, pos) => {
@@ -158,7 +169,7 @@ export const CmsParagraphFormatExtension = Extension.create({
     },
 
     addProseMirrorPlugins() {
-        return [typeAsMarkPlugin(), levelChangePlugin(), new Plugin({
+        return [typeAsMarkPlugin(), levelChangePlugin(), ownListsPlugin(), new Plugin({
             props: {
                 decorations: (state) => DecorationSet.create(state.doc, drawnFormat(state.doc)),
             },

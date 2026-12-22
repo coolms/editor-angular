@@ -1,11 +1,12 @@
 import ListItem from '@tiptap/extension-list-item';
 import { INHERITED_ATTRIBUTE } from '../../inherited-run-values';
+import { LIST_ATTRIBUTE } from './file-list';
 import { MARK_ATTRIBUTE } from './paragraph-mark';
 import { SHOWN_CONTEXTUAL_ATTRIBUTE, SHOWN_SPACING_ATTRIBUTE } from './paragraph-spacing';
 
 /** What a paragraph of a file carries, which on a list item stands on the item itself. */
 const CARRIED = [
-    'data-style', 'data-spacing', 'data-indent', 'data-tabs', MARK_ATTRIBUTE,
+    'data-style', 'data-spacing', 'data-indent', 'data-tabs', LIST_ATTRIBUTE, MARK_ATTRIBUTE,
     SHOWN_SPACING_ATTRIBUTE, SHOWN_CONTEXTUAL_ATTRIBUTE, INHERITED_ATTRIBUTE,
 ];
 
