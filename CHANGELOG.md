@@ -15,6 +15,9 @@ predate this file would be a worse record than not having them.
   a table's row and cell and a run of text carry the server's id for it (`data-keep`) through the edit, a split and a
   copy, and a save sends it back. Borders, small caps or turned text are then no longer lost by a first save. The id
   alone is carried; anything that does not look like one is dropped.
+- **A paragraph a Word file has read from right to left is shown and laid out that way**: where the paragraph says it
+  itself (`dir`, saved as it came) and where its style does (`data-shown-dir`, drawn only). Its list marker stands on the
+  right, its list steps and Increase indent count from there, and an item read the other way inside it keeps its own.
 - **A paragraph, a heading and a list item stand at the indent their file shows them at** (`data-shown-indent`): the one
   its styles and its list's level give, drawn and laid out and never saved, into the margin too. What the paragraph
   states itself stands over it, side by side. An item at another level, or a new one, stands with the items around it.

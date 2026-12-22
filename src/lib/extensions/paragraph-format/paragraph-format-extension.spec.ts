@@ -229,6 +229,88 @@ describe("a paragraph's own format from a Word file", () => {
             });
         });
 
+        describe('a paragraph read from right to left', () => {
+            const shown = { addAttributes(this: { parent?: () => object }) { return { ...this.parent?.(), ...shownIndentAttributes() }; } };
+            const open = (html: string): Editor => new Editor({
+                extensions: [Document, Paragraph.extend(shown), Text, Heading.extend(shown), CmsBulletList, CmsListItem, History, CmsParagraphFormatExtension],
+                content: html,
+            });
+            const all = (selector: string): HTMLElement[] => [...editor.view.dom.querySelectorAll<HTMLElement>(selector)];
+            const read = (selector: string): string[] => all(selector).map((one) => getComputedStyle(one).direction);
+            /** How far in from the page's left and right edge each stands, in points. */
+            const sides = (selector: string): number[][] => {
+                const page = editor.view.dom.getBoundingClientRect();
+                return all(selector).map((one) => {
+                    const { left, right } = one.getBoundingClientRect();
+                    return [left - page.left, page.right - right].map((px) => Math.round(px * 7.5) / 10);
+                });
+            };
+            /** The list's step in points. */
+            const step = 15;
+            beforeEach(() => {
+                const sheet = document.createElement('style');
+                sheet.className = 'list-step';
+                sheet.textContent = '.ProseMirror { width: 600px; } .ProseMirror ul { --cms-list-step: 20px; padding: 0 0 0 20px; margin: 0; } .ProseMirror li { display: list-item; }';
+                document.head.append(sheet);
+            });
+            afterEach(() => { document.querySelector('style.list-step')?.remove(); editor.view.dom.parentElement?.remove(); });
+            const onPage = (html: string): void => {
+                editor = open(html);
+                document.body.append(editor.view.dom.parentElement ?? editor.view.dom);
+            };
+
+            it('says so itself or by its style, and what is saved is only what it says itself', () => {
+                onPage('<p dir="rtl">a</p><h2 dir="LTR">b</h2><p data-style="Quran" data-shown-dir="rtl">c</p><p dir="ltr" data-style="Quran">d</p><p dir="auto">e</p><p>f</p>');
+                expect(read('p, h2')).toEqual(['rtl', 'ltr', 'rtl', 'ltr', 'ltr', 'ltr']);
+                expect(editor.getHTML()).toBe('<p dir="rtl">a</p><h2 dir="ltr">b</h2><p data-style="Quran">c</p><p data-style="Quran" dir="ltr">d</p><p>e</p><p>f</p>');
+            });
+
+            it('is read as before once it has another style, and goes with both halves of a split', () => {
+                onPage('<p data-style="Quran" data-shown-dir="rtl">ab</p>');
+                editor.chain().setTextSelection(2).splitBlock().run();
+                expect(read('p')).toEqual(['rtl', 'rtl']);
+                editor.commands.setParagraphStyle('Body');
+                expect(read('p')).toEqual(['rtl', 'ltr']);
+                editor.commands.setParagraphStyle('Quran');
+                expect(read('p'), 'and with its own again').toEqual(['rtl', 'rtl']);
+            });
+
+            it('has its indent on the sides the file means, its first line from the right, and Increase indent moves it from there', () => {
+                onPage('<p dir="rtl" data-indent="right:720 firstLine:360">x</p>');
+                expect(sides('p')).toEqual([[0, 36]]);
+                expect(getComputedStyle(all('p')[0]).textIndent).toBe('24px');
+                editor.chain().setTextSelection(1).indentParagraph(1).run();
+                expect(editor.getHTML()).toBe('<p data-indent="right:1440 firstLine:360" dir="rtl">x</p>');
+                editor.chain().indentParagraph(-1).indentParagraph(-1).indentParagraph(-1).run();
+                expect(editor.getHTML()).toBe('<p data-indent="right:0 firstLine:360" dir="rtl">x</p>');
+            });
+
+            it('as a list item has its marker on the right and stands in from there, by its indent or by the list\'s step', () => {
+                onPage('<ul><li dir="rtl" data-shown-indent="right:720 hanging:360">a<ul><li dir="rtl" data-shown-indent="right:1440 hanging:360">b</li></ul></li></ul>'
+                    + '<ul><li dir="rtl">c<ul><li dir="rtl">d</li></ul></li></ul>');
+                expect(read('li')).toEqual(['rtl', 'rtl', 'rtl', 'rtl']);
+                expect(sides('li p')).toEqual([[0, 36], [0, 72], [0, step], [0, 2 * step]]);
+                expect(editor.getHTML()).toContain('<li><p dir="rtl">a</p>');
+                expect(editor.getHTML()).not.toMatch(/<li [^>]*dir|indent|margin/);
+            });
+
+            it('and one read from the left inside it, and the other way round, each stand as they are read', () => {
+                onPage('<ul><li dir="rtl">a<ul><li>b</li></ul></li><li>c<ul><li data-shown-indent="right:600" dir="rtl">d</li></ul></li></ul>');
+                expect(read('li')).toEqual(['rtl', 'ltr', 'ltr', 'rtl']);
+                expect(read('li p')).toEqual(['rtl', 'ltr', 'ltr', 'rtl']);
+                expect(sides('li p')).toEqual([[0, step], [step, step], [step, 0], [0, 30]]);
+            });
+
+            it('new in a list or moved to another level stands with the items read the same way, and keeps its left indent', () => {
+                onPage('<ul><li dir="rtl" data-shown-indent="right:720">a</li><li dir="rtl">b</li><li data-shown-indent="left:500">c</li><li dir="rtl" data-indent="left:100 right:300">d</li></ul>');
+                expect(sides('li p')).toEqual([[0, 36], [0, 36], [25, 0], [5, 15]]);
+                let at = -1;
+                editor.state.doc.descendants((node, pos) => { if (node.text === 'd') at = pos; });
+                editor.chain().setTextSelection(at).sinkListItem('listItem').run();
+                expect(editor.getHTML()).toContain('<p data-indent="left:100" dir="rtl">d</p>');
+            });
+        });
+
         describe('an item moved to another level', () => {
             const open = (html: string): Editor => new Editor({
                 extensions: [Document, Paragraph, Text, BulletList, CmsListItem, History, CmsParagraphFormatExtension], content: html,

@@ -9,6 +9,7 @@ import { PAGE_BREAK_NODE_NAME } from '../extensions/page-break/page-break-node';
 import { effectiveTabStops, parseTabTokens, type TabToken } from './tab-stops';
 import { documentIndents, documentSpacings, endStatesItsSpace } from '../extensions/paragraph-format/document-format';
 import { outerListsOf } from '../extensions/paragraph-format/outer-lists';
+import { isRightToLeft } from '../extensions/paragraph-format/paragraph-direction';
 import type { ParagraphIndent } from '../extensions/paragraph-format/paragraph-indent';
 import type { ParagraphSpacing } from '../extensions/paragraph-format/paragraph-spacing';
 import { emptyParagraphLook } from '../extensions/paragraph-format/paragraph-mark';
@@ -567,8 +568,9 @@ export function fontFamiliesIn(doc: ProseMirrorNode): string[] {
  * is, and a bullet occupies neither. The marker is the browser's `list-style`
  * and needs nothing from here.
  *
- * An item's text starts at the left indent its paragraph has, or one step past
- * the text around its list where none is known; a list inside it counts from there.
+ * An item's text starts at the indent its paragraph has, or one step past the
+ * text around its list where none is known; a list inside it counts from there.
+ * One read from the right starts there, and has no list step on its left.
  */
 function readList(
     node: ProseMirrorNode,
@@ -576,6 +578,7 @@ function readList(
     options: Reading,
     containerPx: number,
     outerPx = containerPx,
+    outerRightPx = 0,
 ): FlowBlock[] {
     const blocks: FlowBlock[] = [];
     const steps = outerListsOf(node).length + 1;
@@ -587,12 +590,17 @@ function readList(
 
         // +1 into the list, +1 into the item.
         const itemStart = offset + 1 + itemOffset + 1;
-        const own = indentsOf(options.indents.get(itemStart)).indentLeftPx;
-        const indentLeftPx = undefined === own ? outerPx + steps * options.listIndentPx : containerPx + own;
+        const own = indentsOf(options.indents.get(itemStart));
+        const stepPx = steps * options.listIndentPx;
+        const fromRight = null !== item.firstChild && isRightToLeft(item.firstChild);
+        const indentLeftPx = undefined === own.indentLeftPx
+            ? (fromRight ? containerPx : outerPx + stepPx)
+            : containerPx + own.indentLeftPx;
+        const rightPx = fromRight ? own.indentRightPx ?? outerRightPx + stepPx : outerRightPx;
 
         item.forEach((child, childOffset) => {
             if (LIST_NODES.has(child.type.name)) {
-                blocks.push(...readList(child, itemStart + childOffset, options, containerPx, indentLeftPx));
+                blocks.push(...readList(child, itemStart + childOffset, options, containerPx, indentLeftPx, rightPx));
 
                 return;
             }
@@ -600,7 +608,8 @@ function readList(
             const block = readBlock(child, itemStart + childOffset, options, options.listParagraphSpaceAfterPx);
             // Its first line starts at its text: the marker hangs beside it and takes no room from the line.
             const { indentFirstLinePx: _first, ...style } = block.style ?? {};
-            blocks.push({ ...block, style: { ...style, indentLeftPx } });
+            const indentRightPx = fromRight ? rightPx : outerRightPx + (style.indentRightPx ?? 0);
+            blocks.push({ ...block, style: { ...style, indentLeftPx, ...(0 === indentRightPx ? {} : { indentRightPx }) } });
         });
     });
 

@@ -1,4 +1,5 @@
 import type { Node as PmNode } from '@tiptap/pm/model';
+import { isRightToLeft } from './paragraph-direction';
 import { countedOwn, shownFrom } from './shown-value';
 
 /**
@@ -60,7 +61,7 @@ const PARTS = [['left'], ['right'], ['firstLine', 'hanging']] as const;
 
 /**
  * The indent a paragraph or heading has on the page: what the file shows, with the paragraph's own over it, part by
- * part. A shown one that names no left has none. As with the spacing, it holds only for what it was worked out from,
+ * part. A shown one that names no indent where the lines start has none there. As with the spacing, it holds only for what it was worked out from,
  * and a part the paragraph stated and states no more is no longer known.
  */
 export function paragraphIndent(node: PmNode): ParagraphIndent | null {
@@ -68,7 +69,7 @@ export function paragraphIndent(node: PmNode): ParagraphIndent | null {
     const given = readIndent(node.attrs['shownIndent'] as string | null | undefined);
     const counted = countedOwn(node, node.attrs['shownIndentFrom']);
     if (given === null || counted === null) return own;
-    const shown: ParagraphIndent = { left: 0, ...given };
+    const shown: ParagraphIndent = isRightToLeft(node) ? { left: 0, right: 0, ...given } : { left: 0, ...given };
     if (!('ownIndent' in node.attrs) || counted === (node.attrs['ownIndent'] ?? '')) return shown;
     const before = readIndent(counted) ?? {};
     const now = own ?? {};

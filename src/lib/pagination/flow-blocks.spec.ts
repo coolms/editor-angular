@@ -18,7 +18,7 @@ import { defaultTabPx, effectiveTabStops, parseTabTokens } from './tab-stops';
  * is 24px on a 28.8px line with .8em/.4em around it.
  */
 /** What a paragraph of a file carries besides its text: its spacing and what its runs inherit. */
-const FORMAT = Object.fromEntries(['ownSpacing', 'shownSpacing', 'shownSpacingFrom', 'inherited', 'paragraphMark', 'paragraphStyle', 'ownIndent', 'shownContextual', 'shownIndent', 'shownIndentFrom'].map((name) => [name, { default: null }]));
+const FORMAT = Object.fromEntries(['ownSpacing', 'shownSpacing', 'shownSpacingFrom', 'inherited', 'paragraphMark', 'paragraphStyle', 'ownIndent', 'shownContextual', 'shownIndent', 'shownIndentFrom', 'ownDirection', 'shownDirection', 'shownDirectionFrom'].map((name) => [name, { default: null }]));
 
 describe('flowBlocksFromDoc', () => {
     const schema = new Schema({
@@ -202,6 +202,13 @@ describe('flowBlocksFromDoc', () => {
                 const blocks = table.rows[0]!.cells[0]!.blocks as readonly FlowBlock[];
                 expect(lefts(blocks)).toEqual([48, 0, 48, -284 / 15]);
                 expect(blocks[3]!.style).toMatchObject({ indentRightPx: 10, indentFirstLinePx: 20 });
+            });
+
+            it('starts an item read from the right there, a list step in or at its indent, with nothing taken on its left', () => {
+                const rtl = { ownDirection: 'rtl' };
+                const deep = list(item(rtl, list(item(rtl))), item({ ...rtl, ownIndent: 'right:300 left:150' }, list(item({}))));
+                const sides = (styles(deep) as { indentLeftPx?: number; indentRightPx?: number }[]).map((style) => [style.indentLeftPx, style.indentRightPx]);
+                expect(sides).toEqual([[0, 24], [0, 48], [10, 20], [34, 20]]);
             });
 
             it('starts an item with none above it a step further in for each list around its own', () => {

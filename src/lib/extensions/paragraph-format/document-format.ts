@@ -1,4 +1,5 @@
 import type { Node as PmNode } from '@tiptap/pm/model';
+import { startSide } from './paragraph-direction';
 import { paragraphIndent, readIndent, type ParagraphIndent } from './paragraph-indent';
 import { isContextual, paragraphSpacing, type ParagraphSpacing } from './paragraph-spacing';
 
@@ -56,16 +57,17 @@ export function documentSpacings(doc: PmNode): ReadonlyMap<number, ParagraphSpac
 
 const readIndents = new WeakMap<PmNode, ReadonlyMap<number, ParagraphIndent | null>>();
 
-/** The left indent the file shows an item's paragraph at, where the paragraph states none itself. */
-function levelLeft(item: PmNode): number | undefined {
+/** The indent the file shows an item's paragraph at on the side its lines start, where the paragraph states none there itself. */
+function levelIndent(item: PmNode, side: 'left' | 'right'): number | undefined {
     const paragraph = item.firstChild;
-    if (paragraph === null || readIndent(paragraph.attrs['ownIndent'] as string | null | undefined)?.left !== undefined) return undefined;
-    return paragraphIndent(paragraph)?.left;
+    if (paragraph === null || startSide(paragraph) !== side) return undefined;
+    if (readIndent(paragraph.attrs['ownIndent'] as string | null | undefined)?.[side] !== undefined) return undefined;
+    return paragraphIndent(paragraph)?.[side];
 }
 
 /**
  * The indent each paragraph and heading of a document has on the page, by its position; the drawing and the layout
- * both read it here. An item nothing says a left indent for (a new one, or one moved here from another level) stands
+ * both read it here. An item nothing says an indent for (a new one, or one moved here from another level) stands
  * where the item before it in its list does, else the one after it: the items of a list at one level stand together.
  */
 export function documentIndents(doc: PmNode): ReadonlyMap<number, ParagraphIndent | null> {
@@ -74,14 +76,17 @@ export function documentIndents(doc: PmNode): ReadonlyMap<number, ParagraphInden
     const found = new Map<number, ParagraphIndent | null>();
     doc.descendants((node, pos) => {
         if (isList(node)) {
-            const lefts = node.children.map(levelLeft);
-            let near = lefts.find((left) => left !== undefined);
-            node.forEach((item, offset, index) => {
-                near = lefts[index] ?? near;
-                const indent = item.firstChild === null ? null : paragraphIndent(item.firstChild);
-                // +1 into the list, +1 into the item.
-                if (near !== undefined && indent?.left === undefined) found.set(pos + offset + 2, { ...indent, left: near });
-            });
+            for (const side of ['left', 'right'] as const) {
+                const said = node.children.map((item) => levelIndent(item, side));
+                let near = said.find((one) => one !== undefined);
+                node.forEach((item, offset, index) => {
+                    near = said[index] ?? near;
+                    if (near === undefined || item.firstChild === null || startSide(item.firstChild) !== side) return;
+                    const indent = paragraphIndent(item.firstChild);
+                    // +1 into the list, +1 into the item.
+                    if (indent?.[side] === undefined) found.set(pos + offset + 2, { ...indent, [side]: near });
+                });
+            }
         } else if (PARAGRAPHS.has(node.type.name) && !found.has(pos)) {
             found.set(pos, paragraphIndent(node));
         }

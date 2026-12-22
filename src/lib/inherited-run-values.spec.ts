@@ -4,6 +4,8 @@ import Bold from '@tiptap/extension-bold';
 import BulletList from '@tiptap/extension-bullet-list';
 import Document from '@tiptap/extension-document';
 import Heading from '@tiptap/extension-heading';
+import Italic from '@tiptap/extension-italic';
+import Link from '@tiptap/extension-link';
 import Paragraph from '@tiptap/extension-paragraph';
 import Text from '@tiptap/extension-text';
 import { TextSelection } from '@tiptap/pm/state';
@@ -35,7 +37,7 @@ describe('the formatting a file has and the editor has no field for', () => {
             element, content: html,
             extensions: [
                 Document, Paragraph, Text, Heading, Bold, BulletList, CmsListItem, CmsTable, CmsTableRow, CmsTableCell, CmsTableHeader,
-                CoolmsTextStyle, CmsKeptFormat, CmsKeptRunFormat,
+                CoolmsTextStyle, CmsKeptFormat, CmsKeptRunFormat, Italic, Link,
             ],
         });
         return editor;
@@ -88,6 +90,16 @@ describe('the formatting a file has and the editor has no field for', () => {
         expect(editor.getHTML()).toMatch(new RegExp(`<span style="color: [^"]+"><span data-keep="${B}">o!</span></span>`));
         editor.commands.unsetCoolmsTextStyle();
         expect(editor.getHTML(), 'clearing the font clears the font').toContain(`<p data-keep="${A}"><span data-keep="${B}">o!</span></p>`);
+    });
+
+    it('stands inside a link with every other look of its text, never around it', () => {
+        open(`<p><strong><span data-keep="${A}"><em><span style="color: #ff0000"><a href="https://example.test/a">one</a> two</span></em></span></strong></p>`);
+        const saved = editor.getHTML();
+        const link = /<p>(<a [^>]*>)(.*?)<\/a>(.*)<\/p>/.exec(saved);
+        expect(link, saved).not.toBeNull();
+        for (const part of [link?.[2] ?? '', link?.[3] ?? '']) {
+            for (const look of ['<strong>', '<em>', 'color:', `data-keep="${A}"`]) expect(part, look).toContain(look);
+        }
     });
 
     it('is dropped where it is no id of the server\'s', () => {
