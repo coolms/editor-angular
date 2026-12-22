@@ -259,6 +259,19 @@ describe('the height rule of a table row', () => {
         expect(heights().reduce((sum, height) => sum + height, 0)).toBe(60);
     });
 
+    it('boxes a cell over two rows while both are exact, and lets it out when the lower one no longer is', () => {
+        const dom = open('<tr data-height="15" data-row-rule="exact"><td rowspan="2"><p>1</p><p>2</p><p>3</p></td><td><p>a</p></td></tr><tr data-height="15" data-row-rule="exact"><td><p>c</p></td></tr>');
+        const seen = (): [boolean, number] => [dom.querySelector('td')?.querySelector('.cms-exact-cell') !== null, heights().reduce((sum, height) => sum + height, 0)];
+        expect(seen()).toEqual([true, 40]);
+        const lower = 1 + (editor.state.doc.nodeAt(1)?.nodeSize ?? 0);
+        const rule = (heightRule: string | null): void =>
+            editor.view.dispatch(editor.state.tr.setNodeMarkup(lower, undefined, { ...editor.state.doc.nodeAt(lower)?.attrs, heightRule }));
+        rule(null);
+        expect(seen()).toEqual([false, 60]);
+        rule('exact');
+        expect(seen()).toEqual([true, 40]);
+    });
+
     it('takes a height a person sets as a floor where the row was sized to its content, and as exact where it was exact', () => {
         open(row('data-height="15" data-row-rule="auto"') + row('data-height="15" data-row-rule="exact"'));
         const set = (at: number, points: number | null): unknown[] => {

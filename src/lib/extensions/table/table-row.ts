@@ -1,6 +1,6 @@
 import { TableRow } from '@tiptap/extension-table-row';
 import { Plugin } from '@tiptap/pm/state';
-import { Decoration, DecorationSet, type NodeView, type NodeViewConstructor } from '@tiptap/pm/view';
+import { Decoration, DecorationSet, type NodeViewConstructor } from '@tiptap/pm/view';
 import { DOMSerializer, type Node as PmNode } from '@tiptap/pm/model';
 
 /**
@@ -55,21 +55,24 @@ function exactCells(table: PmNode): { readonly cell: PmNode; readonly at: number
     return found;
 }
 
+const isExact = (decorations: readonly Decoration[]): boolean =>
+    decorations.some((decoration) => (decoration.spec as { exactCell?: boolean }).exactCell === true);
+
 /**
- * A cell of an exact row, its content in a box that adds nothing to the row and is cut at its foot. The browser grows
- * a row to what its cells hold, whatever height is set on it. Any other cell is drawn as it is: null leaves it to that.
+ * A cell; one no row may grow for has its content in a box that adds nothing to its row and is cut at its foot, since
+ * the browser grows a row to what its cells hold, whatever height is set on it. A cell that starts or stops being one
+ * is drawn anew: the row that changed may be the one below it, which the cell reaches into.
  */
-const exactCellView: NodeViewConstructor = (node, _view, _getPos, decorations) => {
-    const spec = node.type.spec.toDOM?.(node);
-    if (spec === undefined || !decorations.some((decoration) => (decoration.spec as { exactCell?: boolean }).exactCell === true)) {
-        return null as unknown as NodeView;
-    }
-    const { dom, contentDOM } = DOMSerializer.renderSpec(document, spec);
+const cellView: NodeViewConstructor = (node, _view, _getPos, decorations) => {
+    const exact = isExact(decorations);
+    const { dom, contentDOM } = DOMSerializer.renderSpec(document, node.type.spec.toDOM?.(node) ?? ['td', 0]);
+    const update = (next: PmNode, now: readonly Decoration[]): boolean => next.sameMarkup(node) && isExact(now) === exact;
+    if (!exact || contentDOM === undefined) return { dom, contentDOM, update };
     const box = document.createElement('div');
     box.className = 'cms-exact-cell';
     box.style.cssText = 'position: absolute; inset: 0; padding: inherit; overflow: visible clip;';
-    (contentDOM ?? dom).append(box);
-    return { dom, contentDOM: box };
+    contentDOM.append(box);
+    return { dom, contentDOM: box, update };
 };
 
 /**
@@ -91,10 +94,7 @@ export function rowHeightDecorations(doc: PmNode): DecorationSet {
         if (node.type.name !== 'tableRow') return !node.isTextblock;
         const height = statedRowHeight(node);
         if (height !== null) {
-            // The rule is on the row too: a row whose drawing changes has its cells drawn anew, boxed or not.
-            drawn.push(Decoration.node(pos, pos + node.nodeSize, {
-                style: `height: ${height.points}pt`, ...(height.exact ? { 'data-exact-row': '' } : {}),
-            }));
+            drawn.push(Decoration.node(pos, pos + node.nodeSize, { style: `height: ${height.points}pt` }));
         }
         return true;
     });
@@ -111,7 +111,7 @@ export function rowHeightPlugin(): Plugin<DecorationSet> {
             decorations(state) {
                 return this.getState(state);
             },
-            nodeViews: { tableCell: exactCellView, tableHeader: exactCellView },
+            nodeViews: { tableCell: cellView, tableHeader: cellView },
         },
     });
 }
