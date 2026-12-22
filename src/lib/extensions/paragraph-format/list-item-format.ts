@@ -1,13 +1,16 @@
 import ListItem from '@tiptap/extension-list-item';
+import { liftListItem } from '@tiptap/pm/schema-list';
 import { INHERITED_ATTRIBUTE } from '../../inherited-run-values';
-import { LIST_ATTRIBUTE } from './file-list';
+import { LIST_ATTRIBUTE, LIST_OWN_ATTRIBUTE } from './file-list';
+import { liftWithinOuterLists } from './outer-lists';
+import { SHOWN_INDENT_ATTRIBUTE } from './paragraph-indent';
 import { MARK_ATTRIBUTE } from './paragraph-mark';
 import { SHOWN_CONTEXTUAL_ATTRIBUTE, SHOWN_SPACING_ATTRIBUTE } from './paragraph-spacing';
 
 /** What a paragraph of a file carries, which on a list item stands on the item itself. */
 const CARRIED = [
-    'data-style', 'data-spacing', 'data-indent', 'data-tabs', LIST_ATTRIBUTE, MARK_ATTRIBUTE,
-    SHOWN_SPACING_ATTRIBUTE, SHOWN_CONTEXTUAL_ATTRIBUTE, INHERITED_ATTRIBUTE,
+    'data-style', 'data-spacing', 'data-indent', 'data-tabs', LIST_ATTRIBUTE, LIST_OWN_ATTRIBUTE, MARK_ATTRIBUTE,
+    SHOWN_SPACING_ATTRIBUTE, SHOWN_CONTEXTUAL_ATTRIBUTE, SHOWN_INDENT_ATTRIBUTE, INHERITED_ATTRIBUTE,
 ];
 
 /** An element that starts a block of its own inside an item, where the item's own text ends. */
@@ -38,9 +41,20 @@ export function itemWithItsParagraph(item: HTMLElement): HTMLElement {
     return copy;
 }
 
-/** The list item, read so that its paragraph keeps the format a file gives the item. */
+/**
+ * The list item, read so that its paragraph keeps the format a file gives the item. One at a deeper level with none
+ * above it moves out level by level, as any other does.
+ */
 export const CmsListItem = ListItem.extend({
     parseHTML() {
         return [{ tag: 'li', contentElement: (dom) => itemWithItsParagraph(dom) }];
+    },
+
+    addCommands() {
+        return {
+            ...this.parent?.(),
+            liftListItem: () => ({ tr, state, dispatch }) =>
+                liftWithinOuterLists(tr, dispatch !== undefined) || liftListItem(this.type)(state, dispatch),
+        };
     },
 });

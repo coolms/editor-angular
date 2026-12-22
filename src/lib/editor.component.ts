@@ -1200,6 +1200,8 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
             h2 { font-size: 15pt; font-weight: 700; margin: .8em 0 .4em; line-height: normal; }
             h3 { font-size: 13.5pt; font-weight: 600; margin: .8em 0 .4em; line-height: normal; }
             ul, ol { --cms-list-step: 1.5em; padding-left: var(--cms-list-step); margin: 0 0 .75em; }
+            /* A list with no item above it: the space after both is the outer one's. */
+            :is(ul, ol) > :is(ul, ol) { margin-bottom: 0; }
             /*  These sit on --cms-paper, which is #ffffff in BOTH themes, so
                they take the paper family's inks and not the chrome's. The link
                was --cms-accent: theme-invariant amber, and therefore 2.03 on

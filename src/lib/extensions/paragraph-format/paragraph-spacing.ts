@@ -1,4 +1,5 @@
 import type { Node as PmNode } from '@tiptap/pm/model';
+import { countedOwn, shownFrom } from './shown-value';
 
 /** A paragraph's own spacing, `before:N after:N line:N:auto|exact|atLeast`, any part left out. */
 export interface ParagraphSpacing {
@@ -39,9 +40,6 @@ export const SHOWN_SPACING_ATTRIBUTE = 'data-shown-spacing';
 /** Present where a paragraph drops its space beside a neighbour of its own style; read, never saved. */
 export const SHOWN_CONTEXTUAL_ATTRIBUTE = 'data-shown-contextual';
 
-/** What a shown spacing was worked out from: the element, its style and its own spacing. */
-const source = (tag: string, style: unknown, own: unknown): string => JSON.stringify([tag, style ?? '', own ?? '']);
-
 /** The attributes that hold a paragraph's shown spacing while a document is open; for drawing alone, never written back. */
 export const shownSpacingAttributes = () => ({
     shownSpacing: {
@@ -56,25 +54,15 @@ export const shownSpacingAttributes = () => ({
     },
     shownSpacingFrom: {
         default: null as string | null,
-        parseHTML: (element: HTMLElement): string | null => element.hasAttribute(SHOWN_SPACING_ATTRIBUTE)
-            ? source(element.tagName, element.getAttribute('data-style'), element.getAttribute('data-spacing')) : null,
+        parseHTML: (element: HTMLElement): string | null =>
+            element.hasAttribute(SHOWN_SPACING_ATTRIBUTE) ? shownFrom(element, 'data-spacing') : null,
         renderHTML: (): Record<string, string> => ({}),
     },
 });
 
-/** The own spacing the shown one was worked out with; null where the node is no longer what it was worked out from. */
-function countedOwn(node: PmNode): string | null {
-    const from = node.attrs['shownSpacingFrom'] as string | null | undefined;
-    if (typeof from !== 'string') return null;
-    const [tag, style, counted] = JSON.parse(from) as [string, string, string];
-    if (tag !== (node.type.name === 'heading' ? `H${String(node.attrs['level'])}` : 'P')) return null;
-    // An editor that does not keep a paragraph's style or own spacing cannot change them either.
-    return 'paragraphStyle' in node.attrs && style !== (node.attrs['paragraphStyle'] ?? '') ? null : counted;
-}
-
 /** Whether a paragraph drops its space beside a neighbour of its own style, as far as the file still says. */
 export function isContextual(node: PmNode): boolean {
-    return node.attrs['shownContextual'] === true && countedOwn(node) !== null;
+    return node.attrs['shownContextual'] === true && countedOwn(node, node.attrs['shownSpacingFrom']) !== null;
 }
 
 /**
@@ -88,7 +76,7 @@ export function isContextual(node: PmNode): boolean {
 export function paragraphSpacing(node: PmNode): ParagraphSpacing | null {
     const own = readSpacing(node.attrs['ownSpacing'] as string | null | undefined);
     const shown = readSpacing(node.attrs['shownSpacing'] as string | null | undefined);
-    const counted = countedOwn(node);
+    const counted = countedOwn(node, node.attrs['shownSpacingFrom']);
     if (shown === null || counted === null) return own;
     if (!('ownSpacing' in node.attrs) || counted === (node.attrs['ownSpacing'] ?? '')) return shown;
     const before = readSpacing(counted) ?? {};

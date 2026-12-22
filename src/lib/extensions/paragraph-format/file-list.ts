@@ -4,6 +4,9 @@ import { Plugin } from '@tiptap/pm/state';
 /** The number, in its file, of the list an item belongs to: kept on the item's paragraph and saved as it came. */
 export const LIST_ATTRIBUTE = 'data-list';
 
+/** Present on an item that names its list itself, where another is in it through its style alone: saved as it came. */
+export const LIST_OWN_ATTRIBUTE = 'data-list-own';
+
 /** Present on a paragraph taken out of the list its style names: saved as it came. */
 export const LIST_OFF_ATTRIBUTE = 'data-list-off';
 
@@ -15,7 +18,7 @@ function withLists(content: Fragment, change: (list: string) => string | null): 
         const list: unknown = node.attrs['fileList'];
         const next = typeof list === 'string' ? change(list) : list;
         nodes.push(next === list ? (inside === node.content ? node : node.copy(inside))
-            : node.type.create({ ...node.attrs, fileList: next }, inside, node.marks));
+            : node.type.create({ ...node.attrs, fileList: next, ...(next === null ? { listOwn: false } : {}) }, inside, node.marks));
     });
     return nodes.some((node, at) => node !== content.child(at)) ? Fragment.fromArray(nodes) : content;
 }
