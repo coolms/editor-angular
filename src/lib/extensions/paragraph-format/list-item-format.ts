@@ -1,5 +1,6 @@
 import ListItem from '@tiptap/extension-list-item';
 import { INHERITED_ATTRIBUTE } from '../../inherited-run-values';
+import { KEEP_ATTRIBUTE } from '../kept-format/kept-format';
 import { LIST_ATTRIBUTE } from './file-list';
 import { MARK_ATTRIBUTE } from './paragraph-mark';
 import { SHOWN_CONTEXTUAL_ATTRIBUTE, SHOWN_SPACING_ATTRIBUTE } from './paragraph-spacing';
@@ -7,7 +8,7 @@ import { SHOWN_CONTEXTUAL_ATTRIBUTE, SHOWN_SPACING_ATTRIBUTE } from './paragraph
 /** What a paragraph of a file carries, which on a list item stands on the item itself. */
 const CARRIED = [
     'data-style', 'data-spacing', 'data-indent', 'data-tabs', LIST_ATTRIBUTE, MARK_ATTRIBUTE,
-    SHOWN_SPACING_ATTRIBUTE, SHOWN_CONTEXTUAL_ATTRIBUTE, INHERITED_ATTRIBUTE,
+    SHOWN_SPACING_ATTRIBUTE, SHOWN_CONTEXTUAL_ATTRIBUTE, INHERITED_ATTRIBUTE, KEEP_ATTRIBUTE,
 ];
 
 /** An element that starts a block of its own inside an item, where the item's own text ends. */

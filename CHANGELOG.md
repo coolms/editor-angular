@@ -11,6 +11,10 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **What a Word file says and the editor has no field for goes back into the file**: a paragraph, a heading, a list item,
+  a table's row and cell and a run of text carry the server's id for it (`data-keep`) through the edit, a split and a
+  copy, and a save sends it back. Borders, small caps or turned text are then no longer lost by a first save. The id
+  alone is carried; anything that does not look like one is dropped.
 - **An item stays in the list its file has it in**: the list's number (`data-list`) is kept on the item's paragraph and
   saved as it came, through a split and a move to another level, until the paragraph leaves every list. It is not
   carried into another document, where the number means another list. A paragraph taken out of the list its style names

@@ -24,6 +24,7 @@ import { DocumentImageNode } from './extensions/image/document-image-node';
 import { FootnoteReferenceNode } from './extensions/footnote/footnote-reference-node';
 import { SectionBreakNode } from './extensions/page-break/section-break-node';
 import { CmsParagraphFormatExtension } from './extensions/paragraph-format/paragraph-format-extension';
+import { CmsKeptFormat, CmsKeptRunFormat } from './extensions/kept-format/kept-format';
 import { CmsTextAlignExtension } from './extensions/align/text-align-extension';
 // From core, not from the kit: the kit imports this package's editor for
 // its richtext field, so a kit import here would close a cycle and neither
@@ -3505,6 +3506,8 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                     SectionBreakNode, CmsTextAlignExtension,
                     // A paragraph's own style, spacing and indent from the file, kept and written back.
                     CmsParagraphFormatExtension,
+                    // What the file says that the editor has no field for, by the server's id for it.
+                    CmsKeptFormat, CmsKeptRunFormat,
                     // What a run shows where it sets nothing, as the server resolved it.
                     InheritedRunValuesExtension,
                     // What the editor cannot edit, kept as it came: a locked chip, never lost.
