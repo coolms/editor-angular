@@ -68,7 +68,7 @@ const exactCellView: NodeViewConstructor = (node, _view, _getPos, decorations) =
     const box = document.createElement('div');
     box.className = 'cms-exact-cell';
     box.style.cssText = 'position: absolute; inset: 0; padding: inherit; overflow: visible clip;';
-    (contentDOM ?? (dom as HTMLElement)).append(box);
+    (contentDOM ?? dom).append(box);
     return { dom, contentDOM: box };
 };
 
