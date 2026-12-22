@@ -418,6 +418,18 @@ export function repeatedHeaderElement(html: string): HTMLElement {
 }
 
 /**
+ * Where the content of the page a gap opens begins on screen: right under the gap. A gap that stands between two blocks,
+ * before the floating tables of the paragraph its page opens with, is followed by that paragraph's own space before it;
+ * the page begins at the paragraph, as it does where the gap is inside one.
+ */
+export function pageContentTop(gap: HTMLElement): number {
+    let next = gap.matches('.ProseMirror > *') ? gap.nextElementSibling : null;
+    while (next?.hasAttribute('data-floating')) next = next.nextElementSibling;
+
+    return next?.getBoundingClientRect().top ?? gap.getBoundingClientRect().bottom;
+}
+
+/**
  * The element carrying a gap's height.
  *
  * A gap inside a table is a ROW, and a row is as tall as its cells -- so the
