@@ -3,7 +3,12 @@ import {
 } from './pagination-extension';
 import type { FlowItem, PlacedLine, PlacedRow } from '@coolms/document-engine';
 import { loadPaginationEngine, resetPaginationEngine } from './engine';
+import { Editor, Extension } from '@tiptap/core';
+import Document from '@tiptap/extension-document';
+import Paragraph from '@tiptap/extension-paragraph';
+import Text from '@tiptap/extension-text';
 import { tabWidthsFrom } from './tab-widths';
+import { lineDropKey, lineDropPlugin } from './line-drops';
 
 /**
  * `lineBoxesFrom` reads `isFlowTable` from the optional peer, which is fetched
@@ -149,6 +154,13 @@ describe('lineBoxesFrom', () => {
         );
 
         expect(boxes).toEqual([{ pos: 0, heightPx: 21.5 }]);
+    });
+
+    it('leaves out the room above a line moved below two floats, which is drawn by itself', () => {
+        const moved = { ...line(0, 98.09), dropPx: 80 } as PlacedLine;
+        const [box] = lineBoxesFrom([block(1)], [{ lines: [moved, line(0, 18.09)] }]);
+
+        expect(box?.heightPx).toBeCloseTo(18.09, 6);
     });
 
     /**
@@ -352,5 +364,47 @@ describe('tab widths', () => {
         const items = [{ rows: [], at: 0 }] as unknown as FlowItem[];
 
         expect(tabWidthsFrom(items, [{ lines: [line(0, [{ runIndex: 0, text: '\t', widthPx: 48 }])] }])).toEqual([]);
+    });
+});
+
+describe('a line moved below two floating tables', () => {
+    let editor: Editor;
+    const drops = () => Extension.create({ name: 'drops', addProseMirrorPlugins: () => [lineDropPlugin()] });
+    const lay = (...at: { at: number; heightPx: number }[]): void => {
+        editor.view.dispatch(editor.state.tr.setMeta(lineDropKey, at));
+    };
+    const drawn = (): HTMLElement[] => [...editor.view.dom.querySelectorAll<HTMLElement>('.cms-line-drop')];
+
+    beforeEach(() => {
+        editor = new Editor({ extensions: [Document, Paragraph, Text, drops()], content: '<p>one two</p><p>next</p>' });
+        document.body.append(editor.view.dom);
+    });
+    afterEach(() => { editor.view.dom.remove(); editor.destroy(); });
+
+    it('is drawn that much lower, with the text before it left where it was, and nothing of it is saved', () => {
+        const topOf = (from: number): number => editor.view.coordsAtPos(from, 1).top;
+        const [first, second] = [topOf(1), topOf(5)];
+        lay({ at: 5, heightPx: 40 });
+        const [room] = drawn();
+        room!.style.display = 'block';
+        expect(topOf(1)).toBeCloseTo(first, 0);
+        // The line itself now starts below the room: the room, and the line that ends above it.
+        expect(topOf(5) - second).toBeGreaterThanOrEqual(40);
+        expect(editor.getHTML()).toBe('<p>one two</p><p>next</p>');
+    });
+
+    it('keeps its place through typing before it, and goes with the text it stood on', () => {
+        lay({ at: 5, heightPx: 40 });
+        editor.commands.insertContentAt(1, 'xx');
+        expect(drawn()[0]?.nextSibling?.textContent).toBe('two');
+        editor.commands.setContent('<p>a</p>');
+        expect(() => lay({ at: 400, heightPx: 40 }, { at: 0, heightPx: 40 })).not.toThrow();
+        expect(drawn(), 'nowhere in the text any more').toEqual([]);
+    });
+
+    it('is not drawn where the layout moved nothing', () => {
+        lay({ at: 5, heightPx: 40 });
+        lay();
+        expect(drawn()).toEqual([]);
     });
 });

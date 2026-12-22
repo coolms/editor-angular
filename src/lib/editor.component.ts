@@ -42,6 +42,7 @@ import { uniqueByName } from './registry/unique-by-name';
 import type { BorderStyle, FontCatalogue } from '@coolms/document-engine';
 import { faceIsLoaded, loadDocumentFonts, loadFontManifest } from './pagination/document-fonts';
 import { defaultTabPx, parseTabTokens } from './pagination/tab-stops';
+import { lineDropKey } from './pagination/line-drops';
 import { tabWidthKey, tabWidthsFrom } from './pagination/tab-widths';
 import { tableFloatPageKey } from './extensions/table/table-float-plugin';
 import { floatPushPx, pageAnchoredDownPx, textAnchoredDownPx, type FloatPage } from './extensions/table/table-float';
@@ -821,6 +822,12 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
         .ProseMirror .cms-tab--hyphen { background: linear-gradient(90deg, currentColor 55%, transparent 55%) 0 70% / 0.5em 0.06em repeat-x; }
         .ProseMirror .cms-tab--underscore { background: linear-gradient(currentColor, currentColor) 0 95% / 100% 0.06em no-repeat; }
         .ProseMirror .cms-tab--heavy { background: linear-gradient(currentColor, currentColor) 0 95% / 100% 0.12em no-repeat; }
+        /* The room above a line the layout moved below two floating tables. */
+        .ProseMirror .cms-line-drop {
+            display: block;
+            pointer-events: none;
+            user-select: none;
+        }
         /* Every DESCENDANT, though inheritance would carry it anyway: a bold
          * run is a span inside a strong, and stating it once here is cheaper to
          * read than a rule that relies on the cascade to reach the inner one. */
@@ -2442,7 +2449,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         // which is what "optional" is supposed to mean.
         const engine = paginationEngine();
         if (!engine) { this.requestPaginationEngine(); return; }
-        const { isFlowTable, paginateFlow } = engine;
+        const { isFlowTable, paginateFlow, MIN_LINE_ROOM_PX } = engine;
 
         const pagePx  = this.cssLengthToPx(geometry.height);
         const widthPx = this.cssLengthToPx(geometry.width);
@@ -2551,7 +2558,12 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             // the CSS number. `--cms-doc-line` above is the same face's
             // `naturalLineHeight()`, so nothing about what the browser DRAWS
             // changes here; only what the engine is told.
-            { fonts, base: { fontFamily: DOCUMENT_FONT_FAMILY, fontSizePx: sizePx } },
+            {
+                fonts,
+                base: { fontFamily: DOCUMENT_FONT_FAMILY, fontSizePx: sizePx },
+                // No line in a strip between two floating tables narrower than this; the lines it moves are drawn moved.
+                minLineRoomPx: MIN_LINE_ROOM_PX,
+            },
         );
 
         // The rows the engine repeated, as the markup of the rows they copy.
@@ -2638,6 +2650,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                 .setMeta(paginationKey, gaps)
                 .setMeta(lineBoxKey, lineBoxesFrom(items, pagination.pages))
                 .setMeta(tabWidthKey, tabWidthsFrom(items, pagination.pages))
+                .setMeta(lineDropKey, pagination.lineDrops)
                 .setMeta(tableFloatPageKey, drawnFloatPage)
                 .setMeta('addToHistory', false),
         );

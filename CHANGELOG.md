@@ -11,6 +11,9 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **No line of text in a narrow strip between two floating tables**: where two of them leave less than about 2.2 cm, the
+  line goes below them, as Word files are laid out, instead of standing one word high between them. Needs
+  @coolms/document-engine 0.1.0-alpha.10.
 - **A paragraph and a heading are spaced as their file shows them** (`data-shown-spacing`), in the text as in a table:
   the space before and after and the line spacing the file's styles give, drawn and never saved. A paragraph's own
   spacing stands over it, and a paragraph given another style no longer shows the old one's.
