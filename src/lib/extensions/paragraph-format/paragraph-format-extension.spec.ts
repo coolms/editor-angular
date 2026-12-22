@@ -5,9 +5,13 @@ import Text from '@tiptap/extension-text';
 import Heading from '@tiptap/extension-heading';
 import BulletList from '@tiptap/extension-bullet-list';
 import ListItem from '@tiptap/extension-list-item';
-import { CmsParagraphFormatExtension, paragraphFormatLook, readIndent, writeIndent } from './paragraph-format-extension';
+import History from '@tiptap/extension-history';
+import { CmsParagraphFormatExtension, paragraphFormatLook } from './paragraph-format-extension';
+import { readIndent, writeIndent } from './paragraph-indent';
 import Bold from '@tiptap/extension-bold';
 import { CoolmsTextStyle } from '../../text-style-mark';
+import { CmsTextAlignExtension } from '../align/text-align-extension';
+import { CmsListItem } from './list-item-format';
 import { readMark } from './paragraph-mark';
 import { readSpacing, shownSpacingAttributes, writeSpacing } from './paragraph-spacing';
 import { ParagraphFormatHandler } from '../../actions/paragraph-format.handler';
@@ -87,11 +91,81 @@ describe("a paragraph's own format from a Word file", () => {
                 expect(look('h2')).toEqual(['', '', '']);
             });
 
-            it('stays with both halves of a split paragraph, and is left to the list in a list item', () => {
+            it('stays with both halves of a split paragraph, and with one made a list item, as the file will show it', () => {
                 editor = open('<p data-shown-spacing="before:0 after:160 line:278:auto">ab</p><ul><li><p data-shown-spacing="before:0 after:160 line:278:auto">c</p></li></ul>');
                 editor.chain().setTextSelection(2).splitBlock().run();
                 expect(look('p + p')).toEqual(['0pt', '8pt', '1.39']);
-                expect(look('li p')).toEqual(['', '', '']);
+                expect(look('li p')).toEqual(['0pt', '8pt', '1.39']);
+            });
+        });
+
+        describe('a list item, which a file writes as one paragraph', () => {
+            const shown = { addAttributes(this: { parent?: () => object }) { return { ...this.parent?.(), ...shownSpacingAttributes() }; } };
+            const open = (html: string): Editor => new Editor({
+                extensions: [Document, Paragraph.extend(shown), Text, Heading.extend(shown), BulletList, CmsListItem, CmsTextAlignExtension, CmsParagraphFormatExtension],
+                content: html,
+            });
+            const all = (selector: string): HTMLElement[] => [...editor.view.dom.querySelectorAll<HTMLElement>(selector)];
+
+            it('hands its format to the paragraph it holds, which is what is saved', () => {
+                editor = open('<ul><li data-style="L" data-spacing="after:0" data-indent="left:1080 hanging:360" data-tabs="left:2000" data-mark="size:12" style="text-align: center">one<ul><li>two</li></ul></li></ul>');
+                expect(editor.getHTML()).toBe('<ul><li><p data-style="L" data-spacing="after:0" data-indent="left:1080 hanging:360" data-tabs="left:2000" data-mark="size:12" style="text-align: center;">one</p><ul><li><p>two</p></li></ul></li></ul>');
+            });
+
+            it('leaves what the paragraph inside it states, and an item without a format, as they stand', () => {
+                editor = open('<ul><li data-style="Outer" data-mark="size:9"><p data-style="Inner">a</p></li><li><p>b</p></li><li>c</li></ul>');
+                expect(editor.getHTML()).toBe('<ul><li><p data-style="Inner" data-mark="size:9">a</p></li><li><p>b</p></li><li><p>c</p></li></ul>');
+            });
+
+            it('shows its spacing, close to a neighbour of its style where the file asks, and the last one ends the list', () => {
+                const item = '<li data-shown-spacing="before:60 after:120" data-shown-contextual="" data-style="L">x</li>';
+                editor = open(`<ul>${item}${item}</ul><ul><li>y</li></ul>`);
+                expect(all('p').map(({ style }) => [style.marginTop, style.marginBottom])).toEqual([['3pt', '0pt'], ['0pt', '6pt'], ['', '']]);
+                expect(all('ul').map(({ style }) => style.marginBottom)).toEqual(['0px', '']);
+                expect(editor.getHTML()).toBe('<ul><li><p data-style="L">x</p></li><li><p data-style="L">x</p></li></ul><ul><li><p>y</p></li></ul>');
+
+                editor.commands.setTextSelection(4);
+                editor.commands.setParagraphStyle('Other');
+                expect(all('p')[1]!.style.marginTop, 'a neighbour of another style').toBe('3pt');
+            });
+
+            it('stands at the indent it states, marker and all, whatever the list steps before it', () => {
+                editor = open('<ul><li data-indent="left:1080 hanging:360">a<ul><li data-indent="left:1440">b</li></ul></li><li>c</li></ul>');
+                const sheet = document.createElement('style');
+                sheet.textContent = '.items { font-size: 16px } .items ul { --cms-list-step: 1.5em; padding-left: 1.5em }';
+                document.head.append(sheet);
+                document.body.append(editor.view.dom);
+                editor.view.dom.classList.add('items');
+                const page = editor.view.dom.getBoundingClientRect().left;
+                expect(all('p').map((p) => Math.round(p.getBoundingClientRect().left - page))).toEqual([72, 96, 24]);
+                expect(all('p').map(({ style }) => [style.marginLeft, style.textIndent])).toEqual([['', ''], ['', ''], ['', '']]);
+                editor.view.dom.remove();
+                sheet.remove();
+            });
+        });
+
+        describe('an item moved to another level', () => {
+            const open = (html: string): Editor => new Editor({
+                extensions: [Document, Paragraph, Text, BulletList, CmsListItem, History, CmsParagraphFormatExtension], content: html,
+            });
+            const indents = (): (string | null)[] => [...editor.view.dom.querySelectorAll('p')].map((p) => p.getAttribute('data-indent'));
+
+            it('gives up the left indent of the level it left, keeps its right one, and has both back on undo', () => {
+                editor = open('<ul><li data-indent="left:720">a</li><li data-indent="left:1080 hanging:360 right:150">b</li><li data-indent="left:900">c</li></ul>');
+                editor.commands.setTextSelection(8);
+                editor.commands.sinkListItem('listItem');
+                expect(indents()).toEqual(['left:720', 'right:150', 'left:900']);
+                editor.commands.undo();
+                expect(indents()).toEqual(['left:720', 'left:1080 hanging:360 right:150', 'left:900']);
+                editor.commands.liftListItem('listItem');
+                expect(indents()).toEqual(['left:720', 'right:150', 'left:900']);
+            });
+
+            it('keeps its indent while it is typed in, split or given a style', () => {
+                editor = open('<ul><li data-indent="left:1080">ab</li></ul>');
+                editor.chain().setTextSelection(4).insertContent('x').splitListItem('listItem').run();
+                editor.commands.setParagraphStyle('L');
+                expect(indents()).toEqual(['left:1080', 'left:1080']);
             });
         });
 

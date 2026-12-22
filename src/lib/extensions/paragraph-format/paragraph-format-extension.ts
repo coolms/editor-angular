@@ -1,45 +1,18 @@
 import { Extension } from '@tiptap/core';
+import type { Node as PmNode } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import { documentSpacings, endStatesItsSpace, isList, LIST_ITEM } from './document-format';
+import { levelChangePlugin } from './list-level';
+import { readIndent, writeIndent, type ParagraphIndent } from './paragraph-indent';
 import { emptyParagraphLook, MARK_ATTRIBUTE, markStyles, typeAsMarkPlugin } from './paragraph-mark';
-import { paragraphSpacing, readSpacing, spacingLook, writeSpacing, type ParagraphSpacing } from './paragraph-spacing';
+import { readSpacing, spacingLook, writeSpacing, type ParagraphSpacing } from './paragraph-spacing';
 
 /** The node types a paragraph's own format may sit on. */
 const FORMATTED = ['paragraph', 'heading'];
 
 /** Word's step for Increase and Decrease indent: half an inch, in twips. */
 export const INDENT_STEP_TWIPS = 720;
-
-/** A paragraph's own indent, `left:N right:N firstLine:N|hanging:N`, in twips, any part left out. */
-export interface ParagraphIndent {
-    readonly left?: number;
-    readonly right?: number;
-    readonly firstLine?: number;
-    readonly hanging?: number;
-}
-
-const NUMBER = /^\d{1,5}$/;
-
-/** The indent a value states, or null where it is not one this reads (first line and hanging are never both). */
-export function readIndent(value: string | null | undefined): ParagraphIndent | null {
-    if (typeof value !== 'string' || value.trim() === '') return null;
-    const out: { left?: number; right?: number; firstLine?: number; hanging?: number } = {};
-    for (const part of value.trim().split(/\s+/)) {
-        const [key, number, extra] = part.split(':');
-        if (extra !== undefined || !NUMBER.test(number ?? '')) return null;
-        if (key === 'left' || key === 'right' || key === 'firstLine' || key === 'hanging') out[key] = Number(number);
-        else return null;
-    }
-    return out.firstLine !== undefined && out.hanging !== undefined ? null : out;
-}
-
-/** The value of an indent, the parts it states in order; null for none. A left of 0 is stated: it overrides the style's. */
-export function writeIndent(indent: ParagraphIndent): string | null {
-    const parts = (['left', 'right', 'firstLine', 'hanging'] as const)
-        .filter(key => indent[key] !== undefined)
-        .map(key => `${key}:${indent[key]}`);
-    return parts.length === 0 ? null : parts.join(' ');
-}
 
 /** The styles that draw a paragraph's own indent on the page; drawn, never saved. */
 function indentStyles(indent: ParagraphIndent | null): string[] {
@@ -48,6 +21,49 @@ function indentStyles(indent: ParagraphIndent | null): string[] {
     if (indent?.right !== undefined) drawn.push(`margin-right: ${indent.right / 20}pt`);
     if (indent?.firstLine !== undefined) drawn.push(`text-indent: ${indent.firstLine / 20}pt`);
     if (indent?.hanging !== undefined) drawn.push(`text-indent: -${indent.hanging / 20}pt`);
+    return drawn;
+}
+
+/** Where an item's text starts: a stated distance from the page's own margin, and list steps past it. */
+interface TextLeft {
+    readonly pt: number;
+    readonly steps: number;
+}
+
+/** The left indent an item's paragraph states, in points; null for none. It stands in place of its list's. */
+function statedLeft(item: PmNode): number | null {
+    const left = readIndent(item.firstChild?.attrs['ownIndent'] as string | null)?.left;
+    return left === undefined ? null : left / 20;
+}
+
+/**
+ * The format of a document as decorations: drawn, never saved. An item's left indent moves the item, so its marker
+ * goes with it, and its first line starts at its text, whose marker the browser hangs beside it.
+ */
+function drawnFormat(doc: PmNode): Decoration[] {
+    const spacings = documentSpacings(doc);
+    const lefts = new Map<PmNode, TextLeft>();
+    const drawn: Decoration[] = [];
+    const draw = (node: PmNode, pos: number, look: Record<string, string> | null): void => {
+        if (look !== null) drawn.push(Decoration.node(pos, pos + node.nodeSize, look));
+    };
+    doc.descendants((node, pos, parent) => {
+        const outer = (parent === null ? undefined : lefts.get(parent)) ?? { pt: 0, steps: 0 };
+        if (isList(node)) {
+            lefts.set(node, outer);
+            draw(node, pos, endStatesItsSpace(node, pos, spacings) ? { style: 'margin-bottom: 0' } : null);
+        } else if (node.type.name === LIST_ITEM) {
+            const left = statedLeft(node);
+            lefts.set(node, left === null ? { pt: outer.pt, steps: outer.steps + 1 } : { pt: left, steps: 0 });
+            draw(node, pos, left === null ? null
+                : { style: `margin-left: calc(${left - outer.pt}pt - ${outer.steps + 1} * var(--cms-list-step, 1.5em))` });
+        }
+        if (!FORMATTED.includes(node.type.name)) return true;
+        const indent = readIndent(node.attrs['ownIndent'] as string | null);
+        const shown = parent?.type.name !== LIST_ITEM ? indent : indent?.right === undefined ? null : { right: indent.right };
+        draw(node, pos, paragraphFormatLook(spacings.get(pos) ?? null, shown, markStyles(emptyParagraphLook(node))));
+        return false;
+    });
     return drawn;
 }
 
@@ -142,20 +158,9 @@ export const CmsParagraphFormatExtension = Extension.create({
     },
 
     addProseMirrorPlugins() {
-        return [typeAsMarkPlugin(), new Plugin({
+        return [typeAsMarkPlugin(), levelChangePlugin(), new Plugin({
             props: {
-                decorations: (state) => {
-                    const drawn: Decoration[] = [];
-                    state.doc.descendants((node, pos, parent) => {
-                        if (!FORMATTED.includes(node.type.name)) return true;
-                        // A list lays its items out with the space the list has, so an item shows only its own.
-                        const spacing = parent?.type.name === 'listItem' ? readSpacing(node.attrs['ownSpacing'] as string | null) : paragraphSpacing(node);
-                        const look = paragraphFormatLook(spacing, readIndent(node.attrs['ownIndent'] as string | null), markStyles(emptyParagraphLook(node)));
-                        if (look !== null) drawn.push(Decoration.node(pos, pos + node.nodeSize, look));
-                        return false;
-                    });
-                    return DecorationSet.create(state.doc, drawn);
-                },
+                decorations: (state) => DecorationSet.create(state.doc, drawnFormat(state.doc)),
             },
         })];
     },

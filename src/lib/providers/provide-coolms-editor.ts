@@ -7,7 +7,7 @@ import Underline from '@tiptap/extension-underline';
 import Heading from '@tiptap/extension-heading';
 import BulletList from '@tiptap/extension-bullet-list';
 import OrderedList from '@tiptap/extension-ordered-list';
-import ListItem from '@tiptap/extension-list-item';
+import { CmsListItem } from '../extensions/paragraph-format/list-item-format';
 import Blockquote from '@tiptap/extension-blockquote';
 import Link from '@tiptap/extension-link';
 import Document from '@tiptap/extension-document';
@@ -149,7 +149,7 @@ export function provideCoolmsEditor(): Provider[] {
                 extensions.register('heading',     () => Heading.extend({ addAttributes() { return { ...this.parent?.(), ...shownSpacingAttributes() }; } }));
                 extensions.register('bulletList',  () => BulletList);
                 extensions.register('orderedList', () => OrderedList);
-                extensions.register('listItem',    () => ListItem);
+                extensions.register('listItem',    () => CmsListItem);
                 extensions.register('blockquote',  () => Blockquote);
                 extensions.register('link',        () => Link.configure({ openOnClick: false }));
                 // Grid layout primitives -- three factories because the

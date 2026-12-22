@@ -7,7 +7,9 @@ import { tableWidthPx } from '../extensions/table/table-float-plugin';
 
 import { PAGE_BREAK_NODE_NAME } from '../extensions/page-break/page-break-node';
 import { effectiveTabStops, parseTabTokens, type TabToken } from './tab-stops';
-import { paragraphSpacing, readSpacing, type ParagraphSpacing } from '../extensions/paragraph-format/paragraph-spacing';
+import { documentSpacings, endStatesItsSpace } from '../extensions/paragraph-format/document-format';
+import { readIndent } from '../extensions/paragraph-format/paragraph-indent';
+import type { ParagraphSpacing } from '../extensions/paragraph-format/paragraph-spacing';
 import { emptyParagraphLook } from '../extensions/paragraph-format/paragraph-mark';
 import { parseInherited, type InheritedRunValues } from '../inherited-run-values';
 
@@ -234,7 +236,13 @@ export interface FlowOptions {
     readonly measureBoxAt: (pos: number) => BlockBox | null;
 }
 
-export function flowBlocksFromDoc(doc: ProseMirrorNode, options: FlowOptions): FlowItem[] {
+/** What reading one document needs: the caller's options, and the spacing its paragraphs are drawn with. */
+interface Reading extends FlowOptions {
+    readonly spacings: ReadonlyMap<number, ParagraphSpacing | null>;
+}
+
+export function flowBlocksFromDoc(doc: ProseMirrorNode, given: FlowOptions): FlowItem[] {
+    const options: Reading = { ...given, spacings: documentSpacings(doc) };
     const items: FlowItem[] = [];
     let pageBreakPending = false;
     // Floating tables wait for the paragraph that follows them, which they are anchored to (as Word anchors them).
@@ -321,21 +329,21 @@ function isFlowTableItem(item: FlowItem): item is FlowTable {
 function readNode(
     node: ProseMirrorNode,
     offset: number,
-    options: FlowOptions,
+    options: Reading,
     indentPx: number,
 ): FlowItem[] {
     if (OPAQUE_NODES.has(node.type.name)) {
         return [opaque(node, offset, options)];
     }
     if (LIST_NODES.has(node.type.name)) {
-        return readList(node, offset, options, 0, indentPx);
+        return readList(node, offset, options, indentPx);
     }
     if (TABLE_NODE === node.type.name) {
         return [readTable(node, offset, options)];
     }
 
     const block = indent(
-        styled(readBlock(node, offset, 0, options.faceIsLoaded, options.tabs), options.measureBoxAt(offset)),
+        styled(readBlock(node, offset, options), options.measureBoxAt(offset)),
         indentPx,
     );
 
@@ -348,7 +356,7 @@ function readNode(
 function indent(block: FlowBlock, indentPx: number): FlowBlock {
     return 0 === indentPx
         ? block
-        : { ...block, style: { ...block.style, indentLeftPx: indentPx } };
+        : { ...block, style: { ...block.style, indentLeftPx: indentPx + (block.style?.indentLeftPx ?? 0) } };
 }
 
 /**
@@ -399,11 +407,10 @@ function styled(block: FlowBlock, box: BlockBox | null): FlowBlock {
 function readBlock(
     node: ProseMirrorNode,
     offset: number,
+    { faceIsLoaded, tabs, spacings }: Reading,
     spaceAfterPx = 0,
-    faceIsLoaded?: (family: string) => boolean,
-    tabs?: TabSource,
-    spacing: ParagraphSpacing | null = paragraphSpacing(node),
 ): FlowBlock {
+    const spacing = spacings.get(offset);
     // `offset + 1` steps inside the block, where its first child sits.
     const contentStart = offset + 1;
     const spans: TextSpan[] = [];
@@ -433,6 +440,7 @@ function readBlock(
         ...(spacing?.before === undefined ? {} : { spaceBeforePx: spacing.before / TWIPS_PER_PX }),
         ...(spacing?.after === undefined ? {} : { spaceAfterPx: spacing.after / TWIPS_PER_PX }),
         ...(spacing?.line === undefined ? {} : { lineSpacing: { twips: spacing.line.value, rule: spacing.line.rule } }),
+        ...indentsOf(node),
         ...(undefined === tabs ? {} : tabStylesOf(node, tabs)),
     };
 
@@ -461,6 +469,18 @@ function fontStyle(
         ...(null === fontSize ? {} : { fontSizePx: fontSize * PX_PER_POINT }),
         ...(bold ? { bold } : {}),
         ...(italic ? { italic } : {}),
+    };
+}
+
+/** A paragraph's own indent, which narrows its lines as it does on the page. */
+function indentsOf(node: ProseMirrorNode): { indentLeftPx?: number; indentRightPx?: number; indentFirstLinePx?: number } {
+    const { left, right, firstLine, hanging } = readIndent(node.attrs['ownIndent'] as string | null | undefined) ?? {};
+    const first = firstLine ?? (undefined === hanging ? undefined : -hanging);
+
+    return {
+        ...(undefined === left ? {} : { indentLeftPx: left / TWIPS_PER_PX }),
+        ...(undefined === right ? {} : { indentRightPx: right / TWIPS_PER_PX }),
+        ...(undefined === first ? {} : { indentFirstLinePx: first / TWIPS_PER_PX }),
     };
 }
 
@@ -545,18 +565,17 @@ export function fontFamiliesIn(doc: ProseMirrorNode): string[] {
  * is, and a bullet occupies neither. The marker is the browser's `list-style`
  * and needs nothing from here.
  *
- * Depth is counted rather than measured because a nested list's `ul` sits
- * inside its parent's, so its indent is the parent's plus one more.
+ * An item's text starts one step past the text around its list, or at the left
+ * indent its own paragraph states; a list inside it counts from there.
  */
 function readList(
     node: ProseMirrorNode,
     offset: number,
-    options: FlowOptions,
-    depth: number,
-    inheritedPx: number,
+    options: Reading,
+    containerPx: number,
+    outerPx = containerPx,
 ): FlowBlock[] {
     const blocks: FlowBlock[] = [];
-    const indentLeftPx = inheritedPx + options.listIndentPx * (depth + 1);
 
     node.forEach((item, itemOffset) => {
         if (LIST_ITEM_NODE !== item.type.name) {
@@ -565,33 +584,26 @@ function readList(
 
         // +1 into the list, +1 into the item.
         const itemStart = offset + 1 + itemOffset + 1;
+        const own = null === item.firstChild ? undefined : indentsOf(item.firstChild).indentLeftPx;
+        const indentLeftPx = undefined === own ? outerPx + options.listIndentPx : containerPx + own;
 
         item.forEach((child, childOffset) => {
             if (LIST_NODES.has(child.type.name)) {
-                blocks.push(...readList(child, itemStart + childOffset, options, depth + 1, inheritedPx));
+                blocks.push(...readList(child, itemStart + childOffset, options, containerPx, indentLeftPx));
 
                 return;
             }
 
-            const block = readBlock(
-                child,
-                itemStart + childOffset,
-                options.listParagraphSpaceAfterPx,
-                options.faceIsLoaded,
-                options.tabs,
-                // Drawn with its own spacing alone (paragraph-format-extension), so laid out with it.
-                readSpacing(child.attrs['ownSpacing'] as string | null | undefined),
-            );
-            blocks.push({
-                ...block,
-                style: { ...block.style, indentLeftPx },
-            });
+            const block = readBlock(child, itemStart + childOffset, options, options.listParagraphSpaceAfterPx);
+            // Its first line starts at its text: the marker hangs beside it and takes no room from the line.
+            const { indentFirstLinePx: _first, ...style } = block.style ?? {};
+            blocks.push({ ...block, style: { ...style, indentLeftPx } });
         });
     });
 
-    // The list's own bottom margin lands after its last item, not after each.
+    // The list's own bottom margin lands after its last item, not after each, where that item states no space itself.
     const last = blocks.at(-1);
-    if (undefined !== last) {
+    if (undefined !== last && !endStatesItsSpace(node, offset, options.spacings)) {
         blocks[blocks.length - 1] = {
             ...last,
             style: { ...last.style, spaceAfterPx: options.listSpaceAfterPx },
@@ -612,7 +624,7 @@ function readList(
  * back to reading its blocks, which is wrong by the box's own padding but is
  * never zero.
  */
-function opaque(node: ProseMirrorNode, offset: number, options: FlowOptions): FlowBlock {
+function opaque(node: ProseMirrorNode, offset: number, options: Reading): FlowBlock {
     const heightPx = options.measureHeightAt(offset);
     // The height above is the border box -- `getBoundingClientRect()` stops at
     // the border, so a callout's own margins are as invisible to the layout as
@@ -642,7 +654,7 @@ function opaque(node: ProseMirrorNode, offset: number, options: FlowOptions): Fl
  * anything else would put the engine's line breaks in different places from the
  * cells the user is looking at.
  */
-function readTable(node: ProseMirrorNode, offset: number, options: FlowOptions): FlowTable {
+function readTable(node: ProseMirrorNode, offset: number, options: Reading): FlowTable {
     const rows: FlowTableRow[] = [];
     // A map rather than a sparse array: "this column has no width yet" and
     // "this column is null wide" are different things, and an array cannot
@@ -692,13 +704,10 @@ function readTable(node: ProseMirrorNode, offset: number, options: FlowOptions):
             // +1 for the row's own opening token, +1 for the cell's.
             const cellStart = offset + 1 + rowOffset + 1 + cellOffset;
             cellNode.forEach((paragraph, paragraphOffset) => {
-                blocks.push(readBlock(
-                    paragraph,
-                    cellStart + 1 + paragraphOffset,
-                    options.cellParagraphSpaceAfterPx,
-                    options.faceIsLoaded,
-                    options.tabs,
-                ));
+                const at = cellStart + 1 + paragraphOffset;
+                blocks.push(...(LIST_NODES.has(paragraph.type.name)
+                    ? readList(paragraph, at, options, 0)
+                    : [readBlock(paragraph, at, options, options.cellParagraphSpaceAfterPx)]));
             });
 
             cells.push({
