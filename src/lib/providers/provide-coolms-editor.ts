@@ -5,13 +5,13 @@ import Italic from '@tiptap/extension-italic';
 import Strike from '@tiptap/extension-strike';
 import Underline from '@tiptap/extension-underline';
 import Heading from '@tiptap/extension-heading';
-import BulletList from '@tiptap/extension-bullet-list';
-import OrderedList from '@tiptap/extension-ordered-list';
 import { CmsListItem } from '../extensions/paragraph-format/list-item-format';
+import { CmsBulletList, CmsOrderedList } from '../extensions/paragraph-format/outer-lists';
 import Blockquote from '@tiptap/extension-blockquote';
 import Link from '@tiptap/extension-link';
 import Document from '@tiptap/extension-document';
 import Paragraph from '@tiptap/extension-paragraph';
+import { shownIndentAttributes } from '../extensions/paragraph-format/paragraph-indent';
 import { shownSpacingAttributes } from '../extensions/paragraph-format/paragraph-spacing';
 import Text from '@tiptap/extension-text';
 import History from '@tiptap/extension-history';
@@ -111,8 +111,8 @@ export function provideCoolmsEditor(): Provider[] {
                 // (e.g. nobody enabled lists), the resolver simply won't
                 // pick the factory.
                 extensions.register('document',    () => Document);
-                // A paragraph and a heading of a file carry the spacing they show, for drawing alone (paragraph-spacing).
-                extensions.register('paragraph',   () => Paragraph.extend({ addAttributes() { return { ...this.parent?.(), ...shownSpacingAttributes() }; } }));
+                // A paragraph and a heading of a file carry the spacing and the indent they show, for drawing alone.
+                extensions.register('paragraph',   () => Paragraph.extend({ addAttributes() { return { ...this.parent?.(), ...shownSpacingAttributes(), ...shownIndentAttributes() }; } }));
                 extensions.register('text',        () => Text);
                 // hardBreak enables Shift+Enter -> `<br>` (soft line break)
                 // inside the current block. Always seeded by editor.component.
@@ -146,9 +146,9 @@ export function provideCoolmsEditor(): Provider[] {
                 // Multi-language code tabs -- container of codeBlock+ rendered
                 // as a tabbed `<div class="code-tabs">`.
                 extensions.register('codeTabs',    () => CodeTabsNode);
-                extensions.register('heading',     () => Heading.extend({ addAttributes() { return { ...this.parent?.(), ...shownSpacingAttributes() }; } }));
-                extensions.register('bulletList',  () => BulletList);
-                extensions.register('orderedList', () => OrderedList);
+                extensions.register('heading',     () => Heading.extend({ addAttributes() { return { ...this.parent?.(), ...shownSpacingAttributes(), ...shownIndentAttributes() }; } }));
+                extensions.register('bulletList',  () => CmsBulletList);
+                extensions.register('orderedList', () => CmsOrderedList);
                 extensions.register('listItem',    () => CmsListItem);
                 extensions.register('blockquote',  () => Blockquote);
                 extensions.register('link',        () => Link.configure({ openOnClick: false }));
