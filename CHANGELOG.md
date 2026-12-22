@@ -11,6 +11,11 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **A list item keeps the format a Word file gives its paragraph**: its style, spacing, indent, tab stops, mark and
+  alignment, handed to the paragraph the item holds. Its spacing is drawn and laid out as the file shows it, a
+  neighbour of the same style closes up where the file asks for that, and its left indent replaces the list's step.
+- **A paragraph's own indent narrows its lines in the layout** as it does on the page, and a list in a table cell is
+  laid out item by item.
 - **An empty paragraph is as tall as its mark** (`data-mark`, Word's `w:pPr/w:rPr`), drawn and laid out, and what is
   typed into it takes the mark's size, weight and font, as in Word. The mark is kept and written back as it came.
 - **A paragraph and a heading are spaced as their file shows them** (`data-shown-spacing`), in the text as in a table:

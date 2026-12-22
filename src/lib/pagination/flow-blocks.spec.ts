@@ -18,7 +18,7 @@ import { defaultTabPx, effectiveTabStops, parseTabTokens } from './tab-stops';
  * is 24px on a 28.8px line with .8em/.4em around it.
  */
 /** What a paragraph of a file carries besides its text: its spacing and what its runs inherit. */
-const FORMAT = Object.fromEntries(['ownSpacing', 'shownSpacing', 'shownSpacingFrom', 'inherited', 'paragraphMark'].map((name) => [name, { default: null }]));
+const FORMAT = Object.fromEntries(['ownSpacing', 'shownSpacing', 'shownSpacingFrom', 'inherited', 'paragraphMark', 'paragraphStyle', 'ownIndent', 'shownContextual'].map((name) => [name, { default: null }]));
 
 describe('flowBlocksFromDoc', () => {
     const schema = new Schema({
@@ -36,6 +36,8 @@ describe('flowBlocksFromDoc', () => {
                 attrs: { height: { default: null }, repeatHeader: { default: false } },
             },
             tableCell: { content: 'block+', attrs: { colspan: { default: 1 }, rowspan: { default: 1 }, colwidth: { default: null } } },
+            bulletList: { group: 'block', content: 'listItem+' },
+            listItem: { content: 'paragraph block*' },
             // Produces no flow item, which is what makes the document's child
             // index and the block index diverge -- see 'row handles' below.
             pageBreak: { group: 'block' },
@@ -154,6 +156,52 @@ describe('flowBlocksFromDoc', () => {
             expect(cellOf(empty).style).toMatchObject({ fontFamily: 'Times New Roman', fontSizePx: 24, bold: true });
             expect(cellOf(schema.node('paragraph', attrs, [schema.text('x')])).style).toMatchObject({ fontFamily: 'Arial', fontSizePx: 16 });
             expect(fontFamiliesIn(schema.node('doc', null, [empty]))).toEqual(['Arial', 'Times New Roman']);
+        });
+
+        describe('of a list', () => {
+            const shown = (value: string, more: object = {}): object =>
+                ({ shownSpacing: value, shownSpacingFrom: '["P","L",""]', paragraphStyle: 'L', ...more });
+            const item = (attrs: object, ...inner: ProseMirrorNode[]): ProseMirrorNode =>
+                schema.node('listItem', null, [schema.node('paragraph', attrs, [schema.text('x')]), ...inner]);
+            const list = (...items: ProseMirrorNode[]): ProseMirrorNode => schema.node('bulletList', null, items);
+            const styles = (...nodes: ProseMirrorNode[]): object[] =>
+                flowBlocksFromDoc(schema.node('doc', null, nodes), { ...options(), listSpaceAfterPx: 11 }).map((block) => (block as FlowBlock).style ?? {});
+
+            it('spaces its items as the file shows them, and leaves its own space to a last item that states none', () => {
+                const stated = item(shown('before:60 after:120'));
+                expect(styles(list(stated, stated))).toMatchObject([{ spaceBeforePx: 4, spaceAfterPx: 8 }, { spaceBeforePx: 4, spaceAfterPx: 8 }]);
+                expect(styles(list(stated, item({})))).toMatchObject([{ spaceAfterPx: 8 }, { spaceAfterPx: 11 }]);
+            });
+
+            it('drops the space between neighbours of one style that ask for it, the text around the list included', () => {
+                const close = item(shown('before:60 after:120', { shownContextual: true }));
+                const around = schema.node('paragraph', shown('before:60 after:120'), [schema.text('p')]);
+                expect(styles(around, list(close, close))).toMatchObject([
+                    { spaceAfterPx: 8 }, { spaceBeforePx: 0, spaceAfterPx: 0 }, { spaceBeforePx: 0, spaceAfterPx: 8 },
+                ]);
+                const other = schema.node('paragraph', { ...shown('before:60 after:120'), paragraphStyle: 'Q' }, [schema.text('p')]);
+                expect(styles(other, list(close))).toMatchObject([{}, { spaceBeforePx: 4 }]);
+            });
+
+            it('starts an item at the indent it states, in place of the list step, and a list inside it from there', () => {
+                const deep = list(item({ ownIndent: 'left:1080 hanging:360 right:150' }, list(item({}))), item({}, list(item({}))));
+                expect(styles(deep).map((style) => (style as { indentLeftPx?: number }).indentLeftPx)).toEqual([72, 96, 24, 48]);
+                expect(styles(deep)[0]).toMatchObject({ indentRightPx: 10 });
+                expect(styles(deep)[0]).not.toHaveProperty('indentFirstLinePx');
+            });
+
+            it('is read item by item in a table cell too', () => {
+                const cell = schema.node('tableCell', null, [list(item({}), item({}))]);
+                const [table] = flowBlocksFromDoc(schema.node('doc', null, [schema.node('table', null, [schema.node('tableRow', null, [cell])])]), options());
+                if (table === undefined || !isFlowTable(table)) throw new Error('expected a table');
+                const blocks = table.rows[0]!.cells[0]!.blocks as readonly FlowBlock[];
+                expect(blocks.map((block) => [block.spans.map((span) => span.text).join(''), block.at])).toEqual([['x', 6], ['x', 11]]);
+            });
+        });
+
+        it('lays a paragraph out within the indent it states', () => {
+            const node = schema.node('paragraph', { ownIndent: 'left:720 right:150 hanging:360' }, [schema.text('x')]);
+            expect(cellOf(node).style).toMatchObject({ indentLeftPx: 48, indentRightPx: 10, indentFirstLinePx: -24 });
         });
 
         it('leaves the weight of an unmarked run to its heading', () => {
