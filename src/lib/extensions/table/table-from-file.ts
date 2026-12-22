@@ -75,6 +75,10 @@ export function tableFromFilePlugin(): Plugin {
                 state.doc.descendants((table, tablePos) => {
                     if (table.type.name !== 'table') return true;
                     if (!isFromFile(table)) return false;
+                    // A table from a file has no space of its own, as in Word (its paragraphs' spacing does that work) and
+                    // as the layout counts it; the editor's .5em/.75em drew it 19px taller than counted, a drift that
+                    // put the last rows of a page past its bottom margin. The mark is drawn, never saved.
+                    drawn.push(Decoration.node(tablePos, tablePos + table.nodeSize, { 'data-from-file': '' }));
                     const vertical = typeof table.attrs['cellMarginTwips'] === 'number' ? table.attrs['cellMarginTwips'] : WORD_CELL_MARGIN_TWIPS.vertical;
                     const horizontal = typeof table.attrs['cellMarginHorizontalTwips'] === 'number'
                         ? table.attrs['cellMarginHorizontalTwips'] : WORD_CELL_MARGIN_TWIPS.horizontal;

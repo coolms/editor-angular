@@ -44,7 +44,7 @@ import { faceIsLoaded, loadDocumentFonts, loadFontManifest } from './pagination/
 import { defaultTabPx, parseTabTokens } from './pagination/tab-stops';
 import { tabWidthKey, tabWidthsFrom } from './pagination/tab-widths';
 import { tableFloatPageKey } from './extensions/table/table-float-plugin';
-import { pageAnchoredDownPx, textAnchoredDownPx } from './extensions/table/table-float';
+import { floatPushPx, pageAnchoredDownPx, textAnchoredDownPx, type FloatPage } from './extensions/table/table-float';
 import { floatTableAt, flowBlocksFromDoc, fontFamiliesIn, rowPositionOf, type BlockBox, type TabSource } from './pagination/flow-blocks';
 import { atFullSize } from './pagination/measure-at-full-size';
 import {
@@ -887,6 +887,15 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
         .cms-editor--paged .ProseMirror > table:not([data-floating]),
         .cms-editor--paged .ProseMirror > .tableWrapper:not([data-floating]) {
             clear: both;
+        }
+        /* A floating table keeps the clear space its file states (the float's own margins) and none of its own: the
+         * table's .5em/.75em drew it 7px below where the layout put it, and made it count 18px taller than it is
+         * (dessert.docx; Word and OnlyOffice give these tables no space beyond their gap). */
+        .cms-editor .ProseMirror table[data-floating],
+        .cms-editor .ProseMirror [data-floating] > table,
+        .cms-editor .ProseMirror table[data-from-file],
+        .cms-editor .ProseMirror [data-from-file] > table {
+            margin: 0;
         }
         .cms-editor--paged .cms-editor__sheet {
             position: absolute;
@@ -2081,8 +2090,13 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         // subscription that survives source mode: the mount element is inside
         // an @if and is replaced every time it toggles, so an observer bound to
         // it would end up watching a detached node.
+        // WIDTH only: the fit and the layout depend on nothing else, and a host that grows with its content changes
+        // height whenever a layout or a float correction redraws -- answering that with another fit and another
+        // layout is the loop the autozoom once ran.
         this.fitObserver = new ResizeObserver(() => {
-            this.width.set(this.host.nativeElement.clientWidth);
+            const width = this.host.nativeElement.clientWidth;
+            if (width === this.width()) return;
+            this.width.set(width);
             this.fitSheet();
         });
         this.fitObserver.observe(this.host.nativeElement);
@@ -2621,6 +2635,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                 .setMeta(tableFloatPageKey, drawnFloatPage)
                 .setMeta('addToHistory', false),
         );
+        this.unpushFloats(editor, surface, zoom, drawnFloatPage);
 
         this.pagePitchPx = pagePx + SHEET_GAP_PX;
         this.pageMarginTopPx = marginPx.top;
@@ -2950,6 +2965,42 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                 : px(getComputedStyle(listParagraph).marginBottom),
             listSpaceAfterPx: null === listStyle ? 0 : px(listStyle.marginBottom),
         };
+    }
+
+    /**
+     * Each floating table drawn where the layout put it, also where CSS moved it lower: a table moved down from its
+     * paragraph by a top margin is moved down whole where earlier floats leave its box too little room at the
+     * paragraph (floatPushPx). The push comes off its margin and the floats are drawn again, ONCE per layout pass:
+     * the redraw is a meta transaction, which never starts another pass (only a document change does), and a table
+     * still pushed after it is left where it is and named in one debug line. A second correction would chase a layout
+     * that moves under it. Only ever a push down: nothing here lifts a table.
+     */
+    private unpushFloats(editor: Editor, surface: HTMLElement, zoom: number, drawn: FloatPage): void {
+        const pushes = (page: FloatPage): Record<number, number> => atFullSize(surface, zoom, () => {
+            const found: Record<number, number> = {};
+            for (const [offset, down] of Object.entries(page.downPx ?? {})) {
+                const wrapper = editor.view.nodeDOM(Number(offset));
+                if (!(wrapper instanceof HTMLElement) || !wrapper.hasAttribute('data-floating')) continue;
+                const pushed = floatPushPx(wrapper, down);
+                // Sub-pixel drift is not worth a redraw.
+                if (pushed >= 0.5) found[Number(offset)] = Math.round(pushed * 100) / 100;
+            }
+            return found;
+        });
+
+        const pushed = pushes(drawn);
+        if (Object.keys(pushed).length === 0) return;
+        const downPx: Record<number, number> = { ...(drawn.downPx ?? {}) };
+        for (const [offset, by] of Object.entries(pushed)) {
+            downPx[Number(offset)] = (downPx[Number(offset)] ?? 0) - by;
+        }
+        const corrected = { ...drawn, downPx };
+        editor.view.dispatch(editor.state.tr.setMeta(tableFloatPageKey, corrected).setMeta('addToHistory', false));
+
+        const still = pushes(corrected);
+        if (Object.keys(still).length > 0) {
+            console.debug('[coolms-editor] floating tables still pushed after one correction, left as drawn (position: px)', still);
+        }
     }
 
     /**

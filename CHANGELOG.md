@@ -11,6 +11,10 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **A row is drawn as tall as its file states**: a row height (`data-height`, Word's `w:trHeight`) is drawn as a floor, as Word draws an at-least height and as the layout already counted it. Before, the layout and the page disagreed about every such row (dessert.docx: 24px counted, 19.7px drawn), so its tables came out short and whatever was anchored below them sat high. Drawn by decoration: nothing is added to the saved HTML.
+- **A floating table moved down from its paragraph lands where the layout put it**: where earlier floats left its box too little room at its paragraph, CSS moved the box down whole, its top margin with it (dessert.docx page 1: 22px low). The push is measured after drawing and taken off its margin, once per layout pass; a table still off after that is left as drawn and named in one debug line.
+- **A table from a file draws no space of its own**, as in Word, where the paragraphs' spacing does that work, and as the layout counts it: the editor's .5em/.75em around such a table (and every floating one) is gone. Once rows were drawn at their stated height, it was a 19px drift per table that put a page's last rows past its bottom margin (dessert.docx: 20 table lines outside a page, now 2). Tables written in the editor keep their space.
+- **The sheet is fitted and laid out again only when the editor's width changes**, never when only its height does: a host that grows with its content no longer answers a redraw with another layout.
 - **Words for the Word profile's paragraph buttons**: Increase indent, Decrease indent, and the four line spacings
   (Single, 1.15, 1.5, Double), for a host with no catalogue of its own.
 
