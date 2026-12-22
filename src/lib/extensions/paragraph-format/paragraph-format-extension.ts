@@ -1,6 +1,7 @@
 import { Extension } from '@tiptap/core';
 import { Plugin } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
+import { emptyParagraphLook, MARK_ATTRIBUTE, markStyles, typeAsMarkPlugin } from './paragraph-mark';
 import { paragraphSpacing, readSpacing, spacingLook, writeSpacing, type ParagraphSpacing } from './paragraph-spacing';
 
 /** The node types a paragraph's own format may sit on. */
@@ -51,8 +52,10 @@ function indentStyles(indent: ParagraphIndent | null): string[] {
 }
 
 /** What a paragraph's spacing and own indent look like on the page: attributes that are drawn, never saved. */
-export function paragraphFormatLook(spacing: ParagraphSpacing | null, indent: ParagraphIndent | null): Record<string, string> | null {
-    return spacingLook(spacing, indentStyles(indent));
+export function paragraphFormatLook(
+    spacing: ParagraphSpacing | null, indent: ParagraphIndent | null, others: readonly string[] = [],
+): Record<string, string> | null {
+    return spacingLook(spacing, [...indentStyles(indent), ...others]);
 }
 
 declare module '@tiptap/core' {
@@ -70,8 +73,9 @@ declare module '@tiptap/core' {
 
 /**
  * A paragraph's own format from a Word file: its paragraph style (`data-style`, the file's style id), its own spacing
- * (`data-spacing`) and its own indent (`data-indent`) and its own tab stops (`data-tabs`). All four are read and written back as they stand, so a save
- * sends what the file said and what the person changed; what they look like is drawn over the page and never saved.
+ * (`data-spacing`), its own indent (`data-indent`), its own tab stops (`data-tabs`) and what its mark states
+ * (`data-mark`). All are read and written back as they stand, so a save sends what the file said and what the person
+ * changed; what they look like is drawn over the page and never saved.
  */
 export const CmsParagraphFormatExtension = Extension.create({
     name: 'cmsParagraphFormat',
@@ -94,6 +98,8 @@ export const CmsParagraphFormatExtension = Extension.create({
                 // The paragraph's OWN tab stops, as the file states them (its clears of the style's included); the
                 // layout merges them over the style's, and a save writes back only these.
                 ownTabs: attribute('ownTabs', 'data-tabs'),
+                // Both halves of a split paragraph keep it, as in Word: each has a mark of the same look.
+                paragraphMark: attribute('paragraphMark', MARK_ATTRIBUTE),
             },
         }];
     },
@@ -136,7 +142,7 @@ export const CmsParagraphFormatExtension = Extension.create({
     },
 
     addProseMirrorPlugins() {
-        return [new Plugin({
+        return [typeAsMarkPlugin(), new Plugin({
             props: {
                 decorations: (state) => {
                     const drawn: Decoration[] = [];
@@ -144,7 +150,7 @@ export const CmsParagraphFormatExtension = Extension.create({
                         if (!FORMATTED.includes(node.type.name)) return true;
                         // A list lays its items out with the space the list has, so an item shows only its own.
                         const spacing = parent?.type.name === 'listItem' ? readSpacing(node.attrs['ownSpacing'] as string | null) : paragraphSpacing(node);
-                        const look = paragraphFormatLook(spacing, readIndent(node.attrs['ownIndent'] as string | null));
+                        const look = paragraphFormatLook(spacing, readIndent(node.attrs['ownIndent'] as string | null), markStyles(emptyParagraphLook(node)));
                         if (look !== null) drawn.push(Decoration.node(pos, pos + node.nodeSize, look));
                         return false;
                     });

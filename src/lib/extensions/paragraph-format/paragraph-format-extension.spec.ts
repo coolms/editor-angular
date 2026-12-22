@@ -6,6 +6,9 @@ import Heading from '@tiptap/extension-heading';
 import BulletList from '@tiptap/extension-bullet-list';
 import ListItem from '@tiptap/extension-list-item';
 import { CmsParagraphFormatExtension, paragraphFormatLook, readIndent, writeIndent } from './paragraph-format-extension';
+import Bold from '@tiptap/extension-bold';
+import { CoolmsTextStyle } from '../../text-style-mark';
+import { readMark } from './paragraph-mark';
 import { readSpacing, shownSpacingAttributes, writeSpacing } from './paragraph-spacing';
 import { ParagraphFormatHandler } from '../../actions/paragraph-format.handler';
 
@@ -89,6 +92,52 @@ describe("a paragraph's own format from a Word file", () => {
                 editor.chain().setTextSelection(2).splitBlock().run();
                 expect(look('p + p')).toEqual(['0pt', '8pt', '1.39']);
                 expect(look('li p')).toEqual(['', '', '']);
+            });
+        });
+
+        describe('the mark of a paragraph', () => {
+            const open = (html: string): Editor => new Editor({
+                extensions: [Document, Paragraph, Text, Heading, Bold, CoolmsTextStyle, CmsParagraphFormatExtension], content: html,
+            });
+            const look = (index: number): string[] => {
+                const { style } = editor.view.dom.children[index] as HTMLElement;
+                return [style.fontSize, style.fontWeight, style.fontFamily.replace(/"/g, '')];
+            };
+
+            it('states a size, a weight and a font, and nothing a style could break out on', () => {
+                expect(readMark('size:10.5 sizeCs:12 bold boldCs font:Times_New_Roman fontCs:Arial'))
+                    .toEqual({ fontFamily: 'Times New Roman', fontSize: 10.5, color: null, bold: true, italic: false });
+                for (const bad of ['', 'sizeCs:12 kern:14', 'size:1e3', 'size:16;color:red', 'font:"x";color:red', null, 7]) {
+                    expect(readMark(bad), String(bad)).toBeNull();
+                }
+            });
+
+            it('is as tall as an empty paragraph is drawn, is left alone by words, and is written back as it came', () => {
+                const html = '<p data-mark="size:16 sizeCs:16 bold font:Arial"></p><p data-mark="size:16">words</p>';
+                editor = open(html);
+                expect(look(0)).toEqual(['16pt', '700', 'Arial']);
+                expect(look(1)).toEqual(['', '', '']);
+                expect(editor.getHTML()).toBe(html);
+            });
+
+            it('gives its look to what is typed into the empty paragraph, unless the person chose another', () => {
+                editor = open('<p>a</p><p data-mark="size:16 bold"></p>');
+                editor.commands.setTextSelection(4);
+                editor.view.dispatch(editor.state.tr.insertText('b'));
+                expect(editor.getHTML()).toContain('<p data-mark="size:16 bold"><strong><span style="font-size: 16pt;">b</span></strong></p>');
+
+                editor.commands.setContent('<p>a</p><p data-mark="size:16 bold"></p>');
+                editor.commands.setTextSelection(4);
+                editor.commands.toggleBold();
+                editor.view.dispatch(editor.state.tr.insertText('b'));
+                expect(editor.getHTML()).toContain('<p data-mark="size:16 bold"><span style="font-size: 16pt;">b</span></p>');
+            });
+
+            it('stays with both halves of a split paragraph', () => {
+                editor = open('<p data-mark="size:16">ab</p>');
+                editor.chain().setTextSelection(3).splitBlock().run();
+                expect(editor.getHTML()).toBe('<p data-mark="size:16">ab</p><p data-mark="size:16"></p>');
+                expect(look(1)[0]).toBe('16pt');
             });
         });
 
