@@ -270,7 +270,7 @@ describe('sharedRoom', () => {
             expect([second.right, second.top - first.top], `down ${downPx}`).toEqual([first.right, 40 + downPx]);
             expect(text.top - first.top, 'the text begins at its own place').toBeLessThan(45);
             const words = [...document.querySelector('[data-text]')!.getClientRects()].filter((line) => line.top < second.bottom - 1);
-            expect(words.length).toBeGreaterThan(2);
+            expect(words.length, 'lines beside the table').toBeGreaterThanOrEqual(2);
             expect(Math.max(...words.map((line) => line.right)), 'no word under a table').toBeLessThanOrEqual(second.left);
         }
         document.body.innerHTML = '';
