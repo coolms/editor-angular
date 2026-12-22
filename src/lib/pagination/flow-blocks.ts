@@ -8,6 +8,7 @@ import { tableWidthPx } from '../extensions/table/table-float-plugin';
 import { PAGE_BREAK_NODE_NAME } from '../extensions/page-break/page-break-node';
 import { effectiveTabStops, parseTabTokens, type TabToken } from './tab-stops';
 import { paragraphSpacing, readSpacing, type ParagraphSpacing } from '../extensions/paragraph-format/paragraph-spacing';
+import { emptyParagraphLook } from '../extensions/paragraph-format/paragraph-mark';
 import { parseInherited, type InheritedRunValues } from '../inherited-run-values';
 
 /**
@@ -427,6 +428,8 @@ function readBlock(
     const style: BlockStyle & { lineSpacing?: { twips: number; rule: 'auto' | 'exact' | 'atLeast' } } = {
         ...(0 === spaceAfterPx ? {} : { spaceAfterPx }),
         ...fontStyle(parseInherited(node.attrs['inherited'] as string | null | undefined), faceIsLoaded),
+        // An empty paragraph is as tall as its mark, over what it inherits.
+        ...fontStyle(emptyParagraphLook(node), faceIsLoaded),
         ...(spacing?.before === undefined ? {} : { spaceBeforePx: spacing.before / TWIPS_PER_PX }),
         ...(spacing?.after === undefined ? {} : { spaceAfterPx: spacing.after / TWIPS_PER_PX }),
         ...(spacing?.line === undefined ? {} : { lineSpacing: { twips: spacing.line.value, rule: spacing.line.rule } }),
@@ -522,7 +525,7 @@ export function fontFamiliesIn(doc: ProseMirrorNode): string[] {
 
     doc.descendants((node) => {
         // A run's own family, and the one its paragraph or its character style gives the runs that name none.
-        for (const { fontFamily } of [runStyle(node), fontStyle(parseInherited(node.attrs['inherited'] as string | null | undefined))]) {
+        for (const { fontFamily } of [runStyle(node), fontStyle(parseInherited(node.attrs['inherited'] as string | null | undefined)), fontStyle(emptyParagraphLook(node))]) {
             if (undefined !== fontFamily) {
                 found.add(fontFamily);
             }

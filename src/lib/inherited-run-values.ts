@@ -22,13 +22,15 @@ export const INHERITED_ATTRIBUTE = 'data-inherited';
 const SAFE_FAMILY = /^[A-Za-z0-9 -]{1,64}$/;
 const HEX = /^#?([0-9A-Fa-f]{6})$/;
 
+/** The name, trimmed, where the page may put it in a style; null where it may not. */
+export function safeFamily(name: unknown): string | null {
+    return typeof name === 'string' && SAFE_FAMILY.test(name.trim()) && name.trim() !== '' ? name.trim() : null;
+}
+
 /** The family a run shows for Latin text: the `ascii` slot, else `hAnsi`; null when neither is a safe name. */
 function familyOf(slots: unknown): string | null {
     const s = (slots ?? {}) as { ascii?: unknown; hAnsi?: unknown };
-    for (const name of [s.ascii, s.hAnsi]) {
-        if (typeof name === 'string' && SAFE_FAMILY.test(name.trim())) return name.trim();
-    }
-    return null;
+    return safeFamily(s.ascii) ?? safeFamily(s.hAnsi);
 }
 
 /** The values the attribute declares, each checked; null when it is absent or not the server's JSON. */

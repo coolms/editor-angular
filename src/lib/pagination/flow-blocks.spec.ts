@@ -18,7 +18,7 @@ import { defaultTabPx, effectiveTabStops, parseTabTokens } from './tab-stops';
  * is 24px on a 28.8px line with .8em/.4em around it.
  */
 /** What a paragraph of a file carries besides its text: its spacing and what its runs inherit. */
-const FORMAT = Object.fromEntries(['ownSpacing', 'shownSpacing', 'shownSpacingFrom', 'inherited'].map((name) => [name, { default: null }]));
+const FORMAT = Object.fromEntries(['ownSpacing', 'shownSpacing', 'shownSpacingFrom', 'inherited', 'paragraphMark'].map((name) => [name, { default: null }]));
 
 describe('flowBlocksFromDoc', () => {
     const schema = new Schema({
@@ -146,6 +146,14 @@ describe('flowBlocksFromDoc', () => {
             if (undefined === table || !isFlowTable(table)) throw new Error('expected a table');
             expect((table.rows[0]!.cells[0]!.blocks[0] as FlowBlock).style).toEqual({ fontSizePx: 12 });
             expect(fontFamiliesIn(doc)).toEqual(['Arial']);
+        });
+
+        it('lays an empty paragraph out at its mark, over what it inherits, and one with words at what it inherits', () => {
+            const attrs = { inherited: JSON.stringify({ fontFamily: { ascii: 'Arial' }, fontSize: 12 }), paragraphMark: 'size:18 bold font:Times_New_Roman' };
+            const empty = schema.node('paragraph', attrs);
+            expect(cellOf(empty).style).toMatchObject({ fontFamily: 'Times New Roman', fontSizePx: 24, bold: true });
+            expect(cellOf(schema.node('paragraph', attrs, [schema.text('x')])).style).toMatchObject({ fontFamily: 'Arial', fontSizePx: 16 });
+            expect(fontFamiliesIn(schema.node('doc', null, [empty]))).toEqual(['Arial', 'Times New Roman']);
         });
 
         it('leaves the weight of an unmarked run to its heading', () => {

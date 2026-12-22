@@ -11,6 +11,8 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **An empty paragraph is as tall as its mark** (`data-mark`, Word's `w:pPr/w:rPr`), drawn and laid out, and what is
+  typed into it takes the mark's size, weight and font, as in Word. The mark is kept and written back as it came.
 - **A paragraph and a heading are spaced as their file shows them** (`data-shown-spacing`), in the text as in a table:
   the space before and after and the line spacing the file's styles give, drawn and never saved. A paragraph's own
   spacing stands over it, and a paragraph given another style no longer shows the old one's.
