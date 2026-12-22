@@ -11,6 +11,11 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **A link leads only where a link may lead**: `http`, `https`, `mailto`, `tel`, or an address with no scheme, by the
+  rule every client shares (`linkMayLead`). A link to any other is read as its words, from a document, a paste or the
+  source view, and the link dialog refuses it and names the scheme. Needs `@coolms/ui-client` 0.1.0-alpha.32 or later.
+- **An address linked with nothing selected stands in the text as it was typed**: one with `&copy=` in it was read as
+  HTML and lost characters.
 - **An item stays in the list its file has it in**: the list's number (`data-list`) is kept on the item's paragraph and
   saved as it came, through a split and a move to another level, until the paragraph leaves every list. It is not
   carried into another document, where the number means another list. A paragraph taken out of the list its style names

@@ -9,7 +9,7 @@ import BulletList from '@tiptap/extension-bullet-list';
 import OrderedList from '@tiptap/extension-ordered-list';
 import { CmsListItem } from '../extensions/paragraph-format/list-item-format';
 import Blockquote from '@tiptap/extension-blockquote';
-import Link from '@tiptap/extension-link';
+import { cmsLink } from '../extensions/link/cms-link';
 import Document from '@tiptap/extension-document';
 import Paragraph from '@tiptap/extension-paragraph';
 import { shownSpacingAttributes } from '../extensions/paragraph-format/paragraph-spacing';
@@ -151,7 +151,7 @@ export function provideCoolmsEditor(): Provider[] {
                 extensions.register('orderedList', () => OrderedList);
                 extensions.register('listItem',    () => CmsListItem);
                 extensions.register('blockquote',  () => Blockquote);
-                extensions.register('link',        () => Link.configure({ openOnClick: false }));
+                extensions.register('link',        () => cmsLink());
                 // Grid layout primitives -- three factories because the
                 // EditorExtensionRegistry maps one name to one Tiptap unit
                 // and gridLayout / gridRow / gridColumn are three nodes.

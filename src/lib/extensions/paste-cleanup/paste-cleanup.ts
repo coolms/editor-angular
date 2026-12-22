@@ -25,6 +25,7 @@
  *
  * Headings, lists, links, tables and inline emphasis are preserved throughout.
  */
+import { linkMayLead } from '@coolms/ui-client';
 
 export interface PasteCleanupOptions {
     /** Convert "smart" quotes / apostrophes to straight ones. Default: false. */
@@ -151,7 +152,7 @@ function parseStyle(style: string): Record<string, string> {
     return out;
 }
 
-/** Strip every attribute not on the per-tag allow-list; drop `javascript:` links. */
+/** Strip every attribute not on the per-tag allow-list, and the address of a link that may not lead there. */
 function stripAttributes(root: HTMLElement): void {
     for (const el of Array.from(root.querySelectorAll('*'))) {
         const keep = KEEP_ATTRS[el.tagName] ?? EMPTY_SET;
@@ -159,7 +160,7 @@ function stripAttributes(root: HTMLElement): void {
             if (!keep.has(attr.name.toLowerCase())) el.removeAttribute(attr.name);
         }
         const href = el.getAttribute('href');
-        if (href !== null && /^\s*javascript:/i.test(href)) el.removeAttribute('href');
+        if (href !== null && !linkMayLead(href)) el.removeAttribute('href');
     }
 }
 
