@@ -28,6 +28,7 @@ import { CmsTableRow } from './extensions/table/table-row';
 import { DocumentImageNode } from './extensions/image/document-image-node';
 import { FootnoteReferenceNode } from './extensions/footnote/footnote-reference-node';
 import { PageBreakNode } from './extensions/page-break/page-break-node';
+import { SectionBreakNode } from './extensions/page-break/section-break-node';
 import { SubscriptMark, SuperscriptMark } from './extensions/script-marks';
 import { CoolmsTextStyle } from './text-style-mark';
 import { CoolmsEditorComponent } from './editor.component';
@@ -270,6 +271,29 @@ describe('the document vocabulary through the editor schema', () => {
         expect(inline).toContain('data-page-break');
         expect(inline).toContain('before');
         expect(inline).toContain('after');
+    });
+
+    it('keeps which section a break ends: at opening, after an undo, and in a copy', () => {
+        const host = document.createElement('div');
+        const editor = new Editor({
+            element: host,
+            extensions: [Document, Paragraph, Text, History, SectionBreakNode],
+            content: '<p>a</p><hr data-section-break="v1-0"><p>b</p><hr data-section-break><p>c</p>',
+        });
+        const breaks = (): string[] => editor.getHTML().match(/<hr[^>]*>/g) ?? [];
+        const both = ['<hr data-section-break="v1-0">', '<hr data-section-break="">'];
+        expect(breaks()).toEqual(both);
+
+        editor.commands.deleteRange({ from: 3, to: 4 });
+        expect(breaks()).toEqual(both.slice(1));
+        editor.commands.undo();
+        expect(breaks()).toEqual(both);
+
+        const { dom } = editor.view.serializeForClipboard(editor.state.doc.slice(0, 7));
+        editor.commands.setTextSelection(editor.state.doc.content.size - 1);
+        editor.view.pasteHTML(dom.innerHTML);
+        expect(breaks()).toEqual([...both, both[0]]);
+        editor.destroy();
     });
 
     it('keeps an ordinary soft line break unmarked', () => {
