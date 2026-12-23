@@ -14,6 +14,7 @@ import {
 import { TABLE_BUBBLE_MENU_DATA, TableBubbleMenuComponent } from './extensions/table/table-bubble-menu.component';
 import { PICTURE_TOOLS_DATA, PictureToolsComponent, selectedPicture } from './extensions/image/picture-tools.component';
 import { FORM_FIELD_EDIT_EVENT, FormFieldEditEventDetail } from './extensions/form-field/form-field-node-view';
+import { CmsKeptFormat } from './extensions/kept-format/kept-format';
 import { KEPT_REMOVE_EVENT, KeptFragmentGuard, KeptFragmentInlineNode, KeptFragmentNode, type KeptRemoveRequest } from './extensions/kept-fragment/kept-fragment-nodes';
 import { createDragHandle } from './extensions/drag-handle/drag-handle-extension';
 import Underline from '@tiptap/extension-underline';
@@ -3448,6 +3449,8 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                     SectionBreakNode, CmsTextAlignExtension,
                     // A paragraph's own style, spacing and indent from the file, kept and written back.
                     CmsParagraphFormatExtension,
+                    // What the file says that the editor has no field for, by the server's id for it.
+                    CmsKeptFormat,
                     // What a run shows where it sets nothing, as the server resolved it.
                     InheritedRunValuesExtension,
                     // What the editor cannot edit, kept as it came: a locked chip, never lost.
