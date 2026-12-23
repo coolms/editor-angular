@@ -29,11 +29,17 @@ export const SECTION_BREAK_NODE_NAME = 'sectionBreak';
  *
  * ## Deleting one merges two sections, and that is Word's behaviour too
  *
- * The section that ended here stops existing, and its headers and footers go
- * with it -- `DdocEditorProjection` matches sections by position, so a document
- * that comes back with fewer of them has lost the trailing ones deliberately.
- * That is what Word does when you delete a section break, and the label below
- * says what the mark is so nobody deletes one thinking it is a rule.
+ * The section that ended here stops existing, and its paper, headers and footers
+ * go with it; its text is of the section after it. That is what Word does when
+ * you delete a section break, and the label below says what the mark is so
+ * nobody deletes one thinking it is a rule.
+ *
+ * ## It says which section it ends
+ *
+ * The value of its attribute is the host's word for that section, kept as it
+ * came through an edit, an undo, a move and a copy. A host that pairs the
+ * sections with the file's needs it: by their place alone, every section behind
+ * a deleted break takes the paper and the headers of another.
  */
 export const SectionBreakNode = Node.create({
     name: SECTION_BREAK_NODE_NAME,
@@ -41,6 +47,16 @@ export const SectionBreakNode = Node.create({
     atom: true,
     selectable: true,
     draggable: false,
+
+    addAttributes() {
+        return {
+            section: {
+                default: '',
+                parseHTML: (element: HTMLElement): string => element.getAttribute(SECTION_BREAK_ATTRIBUTE) ?? '',
+                renderHTML: ({ section }: { section?: string }) => ({ [SECTION_BREAK_ATTRIBUTE]: section ?? '' }),
+            },
+        };
+    },
 
     parseHTML() {
         // Priority over the page break's own `hr[data-page-break]` rule is not
@@ -50,7 +66,7 @@ export const SectionBreakNode = Node.create({
     },
 
     renderHTML({ HTMLAttributes }) {
-        return ['hr', mergeAttributes(HTMLAttributes, { [SECTION_BREAK_ATTRIBUTE]: '' })];
+        return ['hr', mergeAttributes({ [SECTION_BREAK_ATTRIBUTE]: '' }, HTMLAttributes)];
     },
 
     addNodeView() {
