@@ -11,6 +11,8 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **A section break keeps which section it ends**: the value of `data-section-break` stays with the break through an
+  edit, an undo, a move and a copy, for a host that pairs the sections with a file's. It was emptied at opening.
 - **Words for the Word profile's paragraph buttons**: Increase indent, Decrease indent, and the four line spacings
   (Single, 1.15, 1.5, Double), for a host with no catalogue of its own.
 
