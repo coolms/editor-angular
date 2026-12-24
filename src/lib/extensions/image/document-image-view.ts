@@ -5,6 +5,10 @@ const POINTS_PER_PIXEL = 0.75;
 /** No picture is made smaller by hand than this, in pixels: its corners could not be caught again. */
 const SMALLEST = 16;
 
+/** What stands where a picture is that this person may not see, and its size in points when the document names none. */
+const OUT_OF_REACH = 'This picture is not available to you.';
+const FRAME = [180, 90] as const;
+
 /** To a tenth of a point, as a document states a size. */
 const points = (pixels: number): number => Math.round(pixels * POINTS_PER_PIXEL * 10) / 10;
 
@@ -28,7 +32,15 @@ export const documentImageView: NodeViewRenderer = ({ node, getPos, editor }) =>
             if (value === null) picture.removeAttribute(name);
             else if (picture.getAttribute(name) !== value) picture.setAttribute(name, value);
         }
-        paint(attrs['width'] as number | null, attrs['height'] as number | null);
+        const outOfReach = attrs['outOfReach'] === true;
+        picture.classList.toggle('cms-picture__out-of-reach', outOfReach);
+        // Asked for, it would only fail: the words stand where the browser draws those of a picture without an address.
+        if (outOfReach) {
+            picture.removeAttribute('src');
+            picture.alt = OUT_OF_REACH;
+        }
+        const [width, height] = outOfReach ? FRAME : [null, null];
+        paint((attrs['width'] as number | null) ?? width, (attrs['height'] as number | null) ?? height);
     };
 
     const view = new ResizableNodeView({

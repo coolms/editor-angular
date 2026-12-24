@@ -88,4 +88,46 @@ describe("a picture's own tools", () => {
 
         expect(linked()).toEqual(['https://example.test/logo  100', 'https://example.test/words words 20']);
     });
+
+    it('offers a link for a selected picture too, and says how many pasted ones did not come in', async () => {
+        const LINK: EditorToolbarNodeManifest = { ...BOLD, id: 'insert:link', label: 'Link', actionType: 'editor.openLinkDialog', actionParams: {}, extensions: ['link'] };
+        TestBed.overrideProvider(EDITOR_MANIFEST_PROVIDER, { useValue: { getProfile: () => ({ contributors: [BOLD, LINK], allowedWidgets: [] }) } });
+        fixture = TestBed.createComponent(CoolmsEditorComponent);
+        document.body.appendChild(fixture.nativeElement as HTMLElement);
+        fixture.componentRef.setInput('profile', 'document');
+        fixture.componentRef.setInput('preserveDocumentFormatting', true);
+        fixture.componentRef.setInput('pageGeometry', { width: '210mm', height: '297mm' });
+        fixture.componentInstance.content.set('<p>Before</p><p><img src="data:image/png;base64,iVBORw0KGgo=" width="200" height="100"></p>');
+        fixture.detectChanges();
+        await settle();
+        const editor = (fixture.componentInstance as unknown as { tiptap: Editor }).tiptap;
+        const button = (name: string) => (fixture.nativeElement as HTMLElement).querySelector<HTMLButtonElement>(`button[aria-label="${name}"]`)!;
+        editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, 9)));
+        await settle();
+        expect([button('Link').disabled, button('Bold').disabled]).toEqual([false, false]);
+        editor.commands.setLink({ href: 'https://example.test/a' });
+        expect(editor.getHTML()).toMatch(/<a [^>]*href="https:\/\/example\.test\/a"[^>]*><img /);
+        editor.commands.setTextSelection(2);
+        await settle();
+
+        const said: number[] = [];
+        fixture.componentInstance.picturesLeftOut.subscribe((count) => said.push(count));
+        const paste = async (html: string): Promise<void> => {
+            const clipboardData = new DataTransfer();
+            clipboardData.setData('text/html', html);
+            editor.view.dom.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+            await new Promise(resolve => setTimeout(resolve, 250));
+        };
+        await paste('<p>words <img src="https://example.test/a.png"></p>');
+        expect(said).toEqual([1]);
+
+        const canvas = document.createElement('canvas');
+        canvas.width = 100;
+        canvas.height = 4000;
+        await paste(`<img src="${canvas.toDataURL('image/png')}">`);
+        const heights: number[] = [];
+        editor.state.doc.descendants((n) => { if (n.type.name === 'image') heights.push(n.attrs['height'] as number); });
+        expect(Math.min(...heights.filter((one) => one !== 100)), 'the 257 mm between two margins of 20').toBeGreaterThan(725);
+        expect(Math.max(...heights)).toBeLessThan(730);
+    });
 });
