@@ -1200,7 +1200,8 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
             h1 { font-size: 18pt; font-weight: 700; margin: .8em 0 .4em; line-height: normal; }
             h2 { font-size: 15pt; font-weight: 700; margin: .8em 0 .4em; line-height: normal; }
             h3 { font-size: 13.5pt; font-weight: 600; margin: .8em 0 .4em; line-height: normal; }
-            ul, ol { --cms-list-step: 1.5em; padding-left: var(--cms-list-step); margin: 0 0 .75em; }
+            /* All four sides: in an item read from right to left the browser would pad the right one by itself. */
+            ul, ol { --cms-list-step: 1.5em; padding: 0 0 0 var(--cms-list-step); margin: 0 0 .75em; }
             /* A list with no item above it: the space after both is the outer one's. */
             :is(ul, ol) > :is(ul, ol) { margin-bottom: 0; }
             /*  These sit on --cms-paper, which is #ffffff in BOTH themes, so
