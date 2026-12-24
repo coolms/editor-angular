@@ -56,11 +56,12 @@ describe("a table from a file: its cells' lines, margins and spacing", () => {
         });
         afterEach(() => fixture.nativeElement.remove());
 
-        async function mountWith(doc: string): Promise<HTMLElement[]> {
+        async function mountWith(doc: string, preserve = false): Promise<HTMLElement[]> {
             fixture?.nativeElement.remove();
             fixture = TestBed.createComponent(CoolmsEditorComponent);
             document.body.appendChild(fixture.nativeElement as HTMLElement);
             fixture.componentRef.setInput('profile', 'document');
+            fixture.componentRef.setInput('preserveDocumentFormatting', preserve);
             fixture.componentInstance.content.set(doc);
             fixture.detectChanges();
             await settle();
@@ -171,6 +172,53 @@ describe("a table from a file: its cells' lines, margins and spacing", () => {
             expect(getComputedStyle(written.closest('table') as HTMLElement).marginBottom, 'a table written here keeps its space').not.toBe('0px');
             const editor = (fixture.componentInstance as unknown as { tiptap: Editor }).tiptap;
             expect(editor.getHTML()).not.toMatch(/data-from-file/);
+        });
+
+        it('carries the id its file has for a table through what is done to it and around it, in a document alone', async () => {
+            const [A, B, C] = ['0a1b2c3d4e5f', 'ffffffffffff', '000000000000'];
+            const table = (keep: string, inside: string): string => `<table${keep && ` data-keep="${keep}"`}><tbody><tr><td>${inside}</td></tr></tbody></table>`;
+            const brought = `${table(A, '<p>one</p>')}<p>between</p>${table(B, `<p>two</p>${table(C, '<p>in it</p>')}`)}${table('', '<p>new</p>')}${table('../part', '<p>no id</p>')}`;
+            const opened = async (preserve: boolean): Promise<Editor> => {
+                await mountWith(brought, preserve);
+                return (fixture.componentInstance as unknown as { tiptap: Editor }).tiptap;
+            };
+            const ids = (of: Editor, tags = 'table'): (string | null)[] =>
+                Array.from(of.getHTML().matchAll(new RegExp(`<(?:${tags})(?=[ >])([^>]*)>`, 'g')), ([, said]) => /data-keep="([^"]*)"/.exec(said)?.[1] ?? null);
+            expect(ids(await opened(false)), 'on a page').toEqual([null, null, null, null, null]);
+
+            const editor = await opened(true);
+            const all = [A, B, C, null, null];
+            expect(ids(editor)).toEqual(all);
+            const at = (words: string): number => {
+                let found = -1;
+                editor.state.doc.descendants((node, pos) => { if (node.text === words) found = pos; });
+                expect(found, words).toBeGreaterThan(0);
+                return found;
+            };
+
+            editor.chain().setTextSelection(at('two')).addRowAfter().addColumnAfter().run();
+            expect(editor.getHTML().match(/<tr/g), 'the control: a row more').toHaveLength(6);
+            expect(ids(editor), 'a row and a column more').toEqual(all);
+            editor.chain().setTextSelection(at('one')).deleteTable().run();
+            expect(ids(editor), 'the first one deleted').toEqual(all.slice(1));
+            editor.commands.undo();
+            expect(ids(editor), 'and brought back').toEqual(all);
+
+            const { dom } = editor.view.serializeForClipboard(editor.state.doc.slice(0, editor.state.doc.firstChild?.nodeSize ?? 0));
+            editor.commands.setTextSelection(at('between'));
+            editor.view.pasteHTML(dom.innerHTML);
+            expect(ids(editor), 'and copied').toEqual([A, ...all]);
+
+            const inside = `<table><tbody><tr data-keep="${A}"><th data-keep="${B}"><p>head</p></th><td data-keep="${C}"><p>turned</p></td></tr></tbody></table>`;
+            await mountWith(inside, true);
+            const rows = (fixture.componentInstance as unknown as { tiptap: Editor }).tiptap;
+            expect(ids(rows, 'tr|th|td'), 'a row and its cells').toEqual([A, B, C]);
+            rows.commands.focus('end');
+            rows.commands.addRowAfter();
+            expect(ids(rows, 'tr|th|td').slice(0, 3), 'with a row behind it').toEqual([A, B, C]);
+            expect(ids(rows, 'tr'), 'which is a new one').toEqual([A, null]);
+            await mountWith(inside);
+            expect(ids((fixture.componentInstance as unknown as { tiptap: Editor }).tiptap, 'tr|th|td'), 'on a page').toEqual([null, null, null]);
         });
 
         it('never writes them back', async () => {

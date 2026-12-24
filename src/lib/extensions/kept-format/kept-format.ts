@@ -24,12 +24,15 @@ const keepAttribute = () => ({
     },
 });
 
-/** On a paragraph, a heading, a row and a cell. Both halves of a split paragraph keep it, as in Word. */
+/**
+ * On a paragraph, a heading, a table, its rows and its cells. Both halves of a split paragraph keep it, as in Word. A row
+ * or a column more leaves a table the same table, and a copy has the look of the one it was made from.
+ */
 export const CmsKeptFormat = Extension.create({
     name: 'keptFormat',
 
     addGlobalAttributes() {
-        return [{ types: ['paragraph', 'heading', 'tableRow', 'tableCell', 'tableHeader'], attributes: keepAttribute() }];
+        return [{ types: ['paragraph', 'heading', 'table', 'tableRow', 'tableCell', 'tableHeader'], attributes: keepAttribute() }];
     },
 });
 

@@ -73,6 +73,16 @@ describe("the document editor's paragraph styles", () => {
         expect(editor().getHTML(), 'an item with none above it').toBe('<ul><ul><li><p data-list="3">deep</p></li></ul></ul>');
     });
 
+    it('stands an item read from right to left as far in at each level as its file says, with no space of the browser\'s own', async () => {
+        await mount([]);
+        const item = (text: string, right: number, inner = ''): string =>
+            `<ul><li dir="rtl" data-shown-indent="right:${right} hanging:360">${text}${inner}</li></ul>`;
+        editor().commands.setContent(`<p>edge</p>${item('a', 720, item('b', 1440, item('c', 2160)))}`);
+        const [edge, a, b, c] = [...editor().view.dom.querySelectorAll('p')].map(p => p.getBoundingClientRect().right);
+        expect(edge - a, 'the subject: the first level stands in').toBeGreaterThan(5);
+        expect([(edge - b) / (edge - a), (edge - c) / (edge - a)].map(times => Math.round(times * 10) / 10)).toEqual([2, 3]);
+    });
+
     it('draws no style list for a file that names none', async () => {
         expect(await mount([])).toBeNull();
     });
