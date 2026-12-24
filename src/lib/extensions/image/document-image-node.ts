@@ -37,6 +37,13 @@ export const DocumentImageNode = Image.extend({
     addAttributes() {
         return {
             ...this.parent?.(),
+            // The server's word that this person may not see the picture, or that it is gone where it was kept: the
+            // text goes on holding it, with a frame in its place.
+            outOfReach: {
+                default: false,
+                parseHTML: (element: HTMLElement): boolean => element.hasAttribute('data-out-of-reach'),
+                renderHTML: (attrs: Record<string, unknown>): Record<string, string> => (attrs['outOfReach'] === true ? { 'data-out-of-reach': '' } : {}),
+            },
             width: {
                 default: null as number | null,
                 parseHTML: (element: HTMLElement): number | null => {

@@ -22,6 +22,16 @@ predate this file would be a worse record than not having them.
   its styles and its list's level give, drawn and laid out and never saved, into the margin too. What the paragraph
   states itself stands over it, side by side. An item at another level, or a new one, stands with the items around it.
   Increase and Decrease indent start from where the paragraph stands.
+- **A pasted or dropped picture is in the saved file**: a picture file, a screenshot or a picture copied by itself comes in
+  with its bytes, and WebP, SVG and other kinds a Word file does not take become a PNG or a JPEG. One that is only a web
+  address does not come in, is not asked for, and `picturesLeftOut` says how many. A picture without a size gets its own,
+  made smaller to fit the page. A phone's photograph that only a note in it turns upright is stored upright.
+- **A command for a picture chosen elsewhere**: `insertPicture(address, alt)` puts a picture of this site into a document as its
+  bytes, as a paste does, where the selection ends. Nothing selected is replaced.
+- **A picture keeps its link and can be given one**: a picture is given back inside the link it came in, a pasted one too, and
+  the link button works for a selected picture. A server that does not know a link on a picture drops the link.
+- **A picture the reader may not see keeps its place**: marked `data-out-of-reach`, it is drawn as a frame that says so and
+  saved as it came.
 - **An item stays in the list its file has it in**: the list's number (`data-list`) is kept on the item's paragraph and
   saved as it came, through a split and a move to another level, until the paragraph leaves every list. It is not
   carried into another document, where the number means another list. Whether the item names the list itself or is in
