@@ -536,6 +536,26 @@ describe('underline named by a profile', () => {
         fixture.destroy();
     });
 
+    it('writes what a Word file says of a paragraph only where a document is edited: a page is refused with any of it', async () => {
+        const formats = ['data-style="Body"', 'data-spacing="after:160"', 'data-indent="left:360"', 'data-tabs="left:720"', 'data-mark="sz:20"',
+            'data-list-off=""', 'data-keep="0123456789ab"', 'dir="rtl"'];
+        const brought = `<p ${formats.join(' ')}>one <span data-keep="0123456789ab">two</span></p><ul><li><p data-list="3" data-list-own="">three</p></li></ul>`;
+        const written = async (preserve: boolean): Promise<string> => {
+            const { fixture, editor } = await mount(preserve);
+            editor.commands.setContent(brought);
+            const html = editor.getHTML();
+            fixture.destroy();
+
+            return html;
+        };
+
+        expect(await written(false), 'a page, a template, mail').not.toMatch(/data-|dir=/);
+        const document = await written(true);
+        for (const format of [...formats, '<span data-keep="0123456789ab">two</span>', 'data-list="3"', 'data-list-own=""']) {
+            expect(document, 'the control: a document keeps it').toContain(format);
+        }
+    });
+
     it('underlines on Ctrl+U, with no document switch', async () => {
         const { fixture, editor } = await mount(false);
         editor.commands.setTextSelection({ from: 1, to: 6 });

@@ -14,7 +14,6 @@ import {
 import { TABLE_BUBBLE_MENU_DATA, TableBubbleMenuComponent } from './extensions/table/table-bubble-menu.component';
 import { PICTURE_TOOLS_DATA, PictureToolsComponent, selectedPicture } from './extensions/image/picture-tools.component';
 import { FORM_FIELD_EDIT_EVENT, FormFieldEditEventDetail } from './extensions/form-field/form-field-node-view';
-import { CmsKeptFormat } from './extensions/kept-format/kept-format';
 import { KEPT_REMOVE_EVENT, KeptFragmentGuard, KeptFragmentInlineNode, KeptFragmentNode, type KeptRemoveRequest } from './extensions/kept-fragment/kept-fragment-nodes';
 import { createDragHandle } from './extensions/drag-handle/drag-handle-extension';
 import Underline from '@tiptap/extension-underline';
@@ -25,6 +24,7 @@ import { DocumentImageNode } from './extensions/image/document-image-node';
 import { FootnoteReferenceNode } from './extensions/footnote/footnote-reference-node';
 import { SectionBreakNode } from './extensions/page-break/section-break-node';
 import { CmsParagraphFormatExtension } from './extensions/paragraph-format/paragraph-format-extension';
+import { CmsKeptFormat, CmsKeptRunFormat } from './extensions/kept-format/kept-format';
 import { CmsTextAlignExtension } from './extensions/align/text-align-extension';
 // From core, not from the kit: the kit imports this package's editor for
 // its richtext field, so a kit import here would close a cycle and neither
@@ -1200,7 +1200,10 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
             h1 { font-size: 18pt; font-weight: 700; margin: .8em 0 .4em; line-height: normal; }
             h2 { font-size: 15pt; font-weight: 700; margin: .8em 0 .4em; line-height: normal; }
             h3 { font-size: 13.5pt; font-weight: 600; margin: .8em 0 .4em; line-height: normal; }
-            ul, ol { --cms-list-step: 1.5em; padding-left: var(--cms-list-step); margin: 0 0 .75em; }
+            /* All four sides: in an item read from right to left the browser would pad the right one by itself. */
+            ul, ol { --cms-list-step: 1.5em; padding: 0 0 0 var(--cms-list-step); margin: 0 0 .75em; }
+            /* A list with no item above it: the space after both is the outer one's. */
+            :is(ul, ol) > :is(ul, ol) { margin-bottom: 0; }
             /*  These sit on --cms-paper, which is #ffffff in BOTH themes, so
                they take the paper family's inks and not the chrome's. The link
                was --cms-accent: theme-invariant amber, and therefore 2.03 on
@@ -3507,7 +3510,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                     // A paragraph's own style, spacing and indent from the file, kept and written back.
                     CmsParagraphFormatExtension,
                     // What the file says that the editor has no field for, by the server's id for it.
-                    CmsKeptFormat,
+                    CmsKeptFormat, CmsKeptRunFormat,
                     // What a run shows where it sets nothing, as the server resolved it.
                     InheritedRunValuesExtension,
                     // What the editor cannot edit, kept as it came: a locked chip, never lost.

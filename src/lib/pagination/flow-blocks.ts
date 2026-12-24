@@ -7,8 +7,10 @@ import { tableWidthPx } from '../extensions/table/table-float-plugin';
 
 import { PAGE_BREAK_NODE_NAME } from '../extensions/page-break/page-break-node';
 import { effectiveTabStops, parseTabTokens, type TabToken } from './tab-stops';
-import { documentSpacings, endStatesItsSpace } from '../extensions/paragraph-format/document-format';
-import { readIndent } from '../extensions/paragraph-format/paragraph-indent';
+import { documentIndents, documentSpacings, endStatesItsSpace } from '../extensions/paragraph-format/document-format';
+import { outerListsOf } from '../extensions/paragraph-format/outer-lists';
+import { isRightToLeft } from '../extensions/paragraph-format/paragraph-direction';
+import type { ParagraphIndent } from '../extensions/paragraph-format/paragraph-indent';
 import type { ParagraphSpacing } from '../extensions/paragraph-format/paragraph-spacing';
 import { emptyParagraphLook } from '../extensions/paragraph-format/paragraph-mark';
 import { parseInherited, type InheritedRunValues } from '../inherited-run-values';
@@ -239,10 +241,11 @@ export interface FlowOptions {
 /** What reading one document needs: the caller's options, and the spacing its paragraphs are drawn with. */
 interface Reading extends FlowOptions {
     readonly spacings: ReadonlyMap<number, ParagraphSpacing | null>;
+    readonly indents: ReadonlyMap<number, ParagraphIndent | null>;
 }
 
 export function flowBlocksFromDoc(doc: ProseMirrorNode, given: FlowOptions): FlowItem[] {
-    const options: Reading = { ...given, spacings: documentSpacings(doc) };
+    const options: Reading = { ...given, spacings: documentSpacings(doc), indents: documentIndents(doc) };
     const items: FlowItem[] = [];
     let pageBreakPending = false;
     // Floating tables wait for the paragraph that follows them, which they are anchored to (as Word anchors them).
@@ -407,7 +410,7 @@ function styled(block: FlowBlock, box: BlockBox | null): FlowBlock {
 function readBlock(
     node: ProseMirrorNode,
     offset: number,
-    { faceIsLoaded, tabs, spacings }: Reading,
+    { faceIsLoaded, tabs, spacings, indents }: Reading,
     spaceAfterPx = 0,
 ): FlowBlock {
     const spacing = spacings.get(offset);
@@ -440,7 +443,7 @@ function readBlock(
         ...(spacing?.before === undefined ? {} : { spaceBeforePx: spacing.before / TWIPS_PER_PX }),
         ...(spacing?.after === undefined ? {} : { spaceAfterPx: spacing.after / TWIPS_PER_PX }),
         ...(spacing?.line === undefined ? {} : { lineSpacing: { twips: spacing.line.value, rule: spacing.line.rule } }),
-        ...indentsOf(node),
+        ...indentsOf(indents.get(offset)),
         ...(undefined === tabs ? {} : tabStylesOf(node, tabs)),
     };
 
@@ -472,9 +475,9 @@ function fontStyle(
     };
 }
 
-/** A paragraph's own indent, which narrows its lines as it does on the page. */
-function indentsOf(node: ProseMirrorNode): { indentLeftPx?: number; indentRightPx?: number; indentFirstLinePx?: number } {
-    const { left, right, firstLine, hanging } = readIndent(node.attrs['ownIndent'] as string | null | undefined) ?? {};
+/** A paragraph's indent, which narrows its lines as it does on the page. */
+function indentsOf(indent: ParagraphIndent | null | undefined): { indentLeftPx?: number; indentRightPx?: number; indentFirstLinePx?: number } {
+    const { left, right, firstLine, hanging } = indent ?? {};
     const first = firstLine ?? (undefined === hanging ? undefined : -hanging);
 
     return {
@@ -565,8 +568,9 @@ export function fontFamiliesIn(doc: ProseMirrorNode): string[] {
  * is, and a bullet occupies neither. The marker is the browser's `list-style`
  * and needs nothing from here.
  *
- * An item's text starts one step past the text around its list, or at the left
- * indent its own paragraph states; a list inside it counts from there.
+ * An item's text starts at the indent its paragraph has, or one step past the
+ * text around its list where none is known; a list inside it counts from there.
+ * One read from the right starts there, and has no list step on its left.
  */
 function readList(
     node: ProseMirrorNode,
@@ -574,8 +578,10 @@ function readList(
     options: Reading,
     containerPx: number,
     outerPx = containerPx,
+    outerRightPx = 0,
 ): FlowBlock[] {
     const blocks: FlowBlock[] = [];
+    const steps = outerListsOf(node).length + 1;
 
     node.forEach((item, itemOffset) => {
         if (LIST_ITEM_NODE !== item.type.name) {
@@ -584,12 +590,17 @@ function readList(
 
         // +1 into the list, +1 into the item.
         const itemStart = offset + 1 + itemOffset + 1;
-        const own = null === item.firstChild ? undefined : indentsOf(item.firstChild).indentLeftPx;
-        const indentLeftPx = undefined === own ? outerPx + options.listIndentPx : containerPx + own;
+        const own = indentsOf(options.indents.get(itemStart));
+        const stepPx = steps * options.listIndentPx;
+        const fromRight = null !== item.firstChild && isRightToLeft(item.firstChild);
+        const indentLeftPx = undefined === own.indentLeftPx
+            ? (fromRight ? containerPx : outerPx + stepPx)
+            : containerPx + own.indentLeftPx;
+        const rightPx = fromRight ? own.indentRightPx ?? outerRightPx + stepPx : outerRightPx;
 
         item.forEach((child, childOffset) => {
             if (LIST_NODES.has(child.type.name)) {
-                blocks.push(...readList(child, itemStart + childOffset, options, containerPx, indentLeftPx));
+                blocks.push(...readList(child, itemStart + childOffset, options, containerPx, indentLeftPx, rightPx));
 
                 return;
             }
@@ -597,7 +608,8 @@ function readList(
             const block = readBlock(child, itemStart + childOffset, options, options.listParagraphSpaceAfterPx);
             // Its first line starts at its text: the marker hangs beside it and takes no room from the line.
             const { indentFirstLinePx: _first, ...style } = block.style ?? {};
-            blocks.push({ ...block, style: { ...style, indentLeftPx } });
+            const indentRightPx = fromRight ? rightPx : outerRightPx + (style.indentRightPx ?? 0);
+            blocks.push({ ...block, style: { ...style, indentLeftPx, ...(0 === indentRightPx ? {} : { indentRightPx }) } });
         });
     });
 

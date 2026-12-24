@@ -18,7 +18,7 @@ import { defaultTabPx, effectiveTabStops, parseTabTokens } from './tab-stops';
  * is 24px on a 28.8px line with .8em/.4em around it.
  */
 /** What a paragraph of a file carries besides its text: its spacing and what its runs inherit. */
-const FORMAT = Object.fromEntries(['ownSpacing', 'shownSpacing', 'shownSpacingFrom', 'inherited', 'paragraphMark', 'paragraphStyle', 'ownIndent', 'shownContextual'].map((name) => [name, { default: null }]));
+const FORMAT = Object.fromEntries(['ownSpacing', 'shownSpacing', 'shownSpacingFrom', 'inherited', 'paragraphMark', 'paragraphStyle', 'ownIndent', 'shownContextual', 'shownIndent', 'shownIndentFrom', 'ownDirection', 'shownDirection', 'shownDirectionFrom'].map((name) => [name, { default: null }]));
 
 describe('flowBlocksFromDoc', () => {
     const schema = new Schema({
@@ -36,7 +36,7 @@ describe('flowBlocksFromDoc', () => {
                 attrs: { height: { default: null }, repeatHeader: { default: false } },
             },
             tableCell: { content: 'block+', attrs: { colspan: { default: 1 }, rowspan: { default: 1 }, colwidth: { default: null } } },
-            bulletList: { group: 'block', content: 'listItem+' },
+            bulletList: { group: 'block', content: 'listItem+', attrs: { outerLists: { default: null } } },
             listItem: { content: 'paragraph block*' },
             // Produces no flow item, which is what makes the document's child
             // index and the block index diverge -- see 'row handles' below.
@@ -188,6 +188,34 @@ describe('flowBlocksFromDoc', () => {
                 expect(styles(deep).map((style) => (style as { indentLeftPx?: number }).indentLeftPx)).toEqual([72, 96, 24, 48]);
                 expect(styles(deep)[0]).toMatchObject({ indentRightPx: 10 });
                 expect(styles(deep)[0]).not.toHaveProperty('indentFirstLinePx');
+            });
+
+            it('starts an item at the indent its file shows, a new one with the item before it, and a cell the same', () => {
+                const at = (indent: string): Record<string, unknown> => ({ shownIndent: indent, shownIndentFrom: '["P","",""]' });
+                const file = list(item(at('left:720 hanging:360'), list(item(at('left:0')))), item({}));
+                const lefts = (blocks: readonly FlowBlock[]): unknown[] => blocks.map(({ style }) => style?.indentLeftPx);
+                expect(styles(file).map((style) => (style as { indentLeftPx?: number }).indentLeftPx)).toEqual([48, 0, 48]);
+                expect(styles(file)[0]).not.toHaveProperty('indentFirstLinePx');
+                const cell = schema.node('tableCell', null, [file, schema.node('paragraph', at('left:-284 right:150 firstLine:300'), [schema.text('p')])]);
+                const [table] = flowBlocksFromDoc(schema.node('doc', null, [schema.node('table', null, [schema.node('tableRow', null, [cell])])]), options());
+                if (table === undefined || !isFlowTable(table)) throw new Error('expected a table');
+                const blocks = table.rows[0]!.cells[0]!.blocks as readonly FlowBlock[];
+                expect(lefts(blocks)).toEqual([48, 0, 48, -284 / 15]);
+                expect(blocks[3]!.style).toMatchObject({ indentRightPx: 10, indentFirstLinePx: 20 });
+            });
+
+            it('starts an item read from the right there, a list step in or at its indent, with nothing taken on its left', () => {
+                const rtl = { ownDirection: 'rtl' };
+                const deep = list(item(rtl, list(item(rtl))), item({ ...rtl, ownIndent: 'right:300 left:150' }, list(item({}))));
+                const sides = (styles(deep) as { indentLeftPx?: number; indentRightPx?: number }[]).map((style) => [style.indentLeftPx, style.indentRightPx]);
+                expect(sides).toEqual([[0, 24], [0, 48], [10, 20], [34, 20]]);
+            });
+
+            it('starts an item with none above it a step further in for each list around its own', () => {
+                const deep = (...items: ProseMirrorNode[]): ProseMirrorNode => schema.node('bulletList', { outerLists: 'ul ol' }, items);
+                const lefts = styles(deep(item({}, list(item({}))), item({ ownIndent: 'left:300' })), list(item({})))
+                    .map((style) => (style as { indentLeftPx?: number }).indentLeftPx);
+                expect(lefts).toEqual([72, 96, 20, 24]);
             });
 
             it('is read item by item in a table cell too', () => {

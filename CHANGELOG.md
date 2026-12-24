@@ -11,10 +11,24 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **What a Word file says and the editor has no field for goes back into the file**: a paragraph, a heading, a list item,
+  a table's row and cell and a run of text carry the server's id for it (`data-keep`) through the edit, a split and a
+  copy, and a save sends it back. Borders, small caps or turned text are then no longer lost by a first save. The id
+  alone is carried; anything that does not look like one is dropped.
+- **A paragraph a Word file has read from right to left is shown and laid out that way**: where the paragraph says it
+  itself (`dir`, saved as it came) and where its style does (`data-shown-dir`, drawn only). Its list marker stands on the
+  right, its list steps and Increase indent count from there, and an item read the other way inside it keeps its own.
+- **A paragraph, a heading and a list item stand at the indent their file shows them at** (`data-shown-indent`): the one
+  its styles and its list's level give, drawn and laid out and never saved, into the margin too. What the paragraph
+  states itself stands over it, side by side. An item at another level, or a new one, stands with the items around it.
+  Increase and Decrease indent start from where the paragraph stands.
 - **An item stays in the list its file has it in**: the list's number (`data-list`) is kept on the item's paragraph and
   saved as it came, through a split and a move to another level, until the paragraph leaves every list. It is not
-  carried into another document, where the number means another list. A paragraph taken out of the list its style names
-  (`data-list-off`) stays out of it until a style is chosen for it.
+  carried into another document, where the number means another list. Whether the item names the list itself or is in
+  it through its style (`data-list-own`) is kept with it. A paragraph taken out of the list its style names
+  (`data-list-off`), in the file or by the person, stays out of it until a style is chosen for it.
+- **An item at a deeper level with none above it keeps its level** (`<ul><ul><li>`): it was given an empty item above it
+  and moved out a level. It is drawn and laid out at its level, and Shift+Tab moves it out one level at a time.
 - **A list item keeps the format a Word file gives its paragraph**: its style, spacing, indent, tab stops, mark and
   alignment, handed to the paragraph the item holds. Its spacing is drawn and laid out as the file shows it, a
   neighbour of the same style closes up where the file asks for that, and its left indent replaces the list's step.
