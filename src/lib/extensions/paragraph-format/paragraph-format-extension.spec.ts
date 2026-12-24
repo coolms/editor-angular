@@ -265,6 +265,11 @@ describe("a paragraph's own format from a Word file", () => {
                 expect(editor.getHTML()).toBe('<p dir="rtl">a</p><h2 dir="ltr">b</h2><p data-style="Quran">c</p><p data-style="Quran" dir="ltr">d</p><p>e</p><p>f</p>');
             });
 
+            it('is read as it says itself where its style says the other', () => {
+                onPage('<p dir="ltr" data-style="Quran" data-shown-dir="rtl">a</p><p dir="rtl" data-style="Latin" data-shown-dir="ltr">b</p>');
+                expect(read('p')).toEqual(['ltr', 'rtl']);
+            });
+
             it('is read as before once it has another style, and goes with both halves of a split', () => {
                 onPage('<p data-style="Quran" data-shown-dir="rtl">ab</p>');
                 editor.chain().setTextSelection(2).splitBlock().run();
@@ -292,6 +297,18 @@ describe("a paragraph's own format from a Word file", () => {
                 expect(sides('li p')).toEqual([[0, 36], [0, 72], [0, step], [0, 2 * step]]);
                 expect(editor.getHTML()).toContain('<li><p dir="rtl">a</p>');
                 expect(editor.getHTML()).not.toMatch(/<li [^>]*dir|indent|margin/);
+            });
+
+            it('as a list item whose file names no right indent stands at the right edge, not a step in', () => {
+                // The second item stands where the first does; one that nothing is known of, in a list of its own, a step in.
+                onPage('<ul><li dir="rtl" data-shown-indent="left:500">a</li><li dir="rtl">b</li></ul><p>between</p><ul><li dir="rtl">c</li></ul>');
+                expect(sides('li p')).toEqual([[25, 0], [0, 0], [0, step]]);
+            });
+
+            it('and a second paragraph of an item, read the other way than its first, is read as it says', () => {
+                onPage('<ul><li><p dir="rtl">a</p><p>b</p></li><li><p>c</p><p dir="rtl">d</p></li></ul>');
+                expect(read('li')).toEqual(['rtl', 'ltr']);
+                expect(read('li p')).toEqual(['rtl', 'ltr', 'ltr', 'rtl']);
             });
 
             it('and one read from the left inside it, and the other way round, each stand as they are read', () => {
