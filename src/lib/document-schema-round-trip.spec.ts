@@ -1,5 +1,8 @@
 import { vi } from 'vitest';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import { Dialog, DialogRef } from '@angular/cdk/dialog';
+import { ApplicationInitStatus } from '@angular/core';
+import { of } from 'rxjs';
 import { Editor, type Extension, type Mark, type Node } from '@tiptap/core';
 import Blockquote from '@tiptap/extension-blockquote';
 import Bold from '@tiptap/extension-bold';
@@ -8,7 +11,6 @@ import Document from '@tiptap/extension-document';
 import Heading from '@tiptap/extension-heading';
 import History from '@tiptap/extension-history';
 import Italic from '@tiptap/extension-italic';
-import Link from '@tiptap/extension-link';
 import ListItem from '@tiptap/extension-list-item';
 import OrderedList from '@tiptap/extension-ordered-list';
 import Paragraph from '@tiptap/extension-paragraph';
@@ -18,6 +20,7 @@ import Underline from '@tiptap/extension-underline';
 
 import Code from '@tiptap/extension-code';
 import { CalloutNode } from './extensions/callout/callout-node';
+import { cmsLink } from './extensions/link/cms-link';
 import { MathNode } from './extensions/math/math-node';
 import { CmsTextAlignExtension } from './extensions/align/text-align-extension';
 import { createCoolmsCodeBlock } from './extensions/code-block/code-block-lowlight';
@@ -36,6 +39,8 @@ import { CoolmsEditorComponent } from './editor.component';
 import { EDITOR_MANIFEST_PROVIDER, type EditorToolbarNodeManifest } from './editor.types';
 import { provideCoolmsEditor } from './providers/provide-coolms-editor';
 import { EditorExtensionRegistry } from './registry/editor-extension-registry';
+import { EditorLinkDialogComponent, EditorOpenLinkDialogHandler } from './actions/editor-open-link-dialog.handler';
+import type { EditorActionContext } from './editor.types';
 
 /**
  * The editor's SCHEMA is the third place a document can lose its formatting.
@@ -83,7 +88,7 @@ describe('the document vocabulary through the editor schema', () => {
         Document, Paragraph, Text, History, CmsHardBreak,
         Bold, Italic, Strike, Underline, SuperscriptMark, SubscriptMark, Code,
         Heading, BulletList, OrderedList, ListItem, Blockquote,
-        Link.configure({ openOnClick: false }),
+        cmsLink(),
         CmsTable.configure({ resizable: true }), CmsTableRow, CmsTableHeader, CmsTableCell,
         PageBreakNode, CoolmsTextStyle,
         // The document vocabulary.
@@ -698,5 +703,147 @@ describe('underline named by a profile', () => {
         expect(fixture.componentInstance.content()).toBe(before);
         expect(tiptapOf(fixture)?.isEditable, 'mounted again, read only').toBe(false);
         fixture.destroy();
+    });
+});
+
+/** One rule for where a link may lead (`linkMayLead`), asked wherever a link comes into the text. */
+describe('a link in the text', () => {
+    const REFUSED = [
+        ['a script', 'javascript:alert(1)'],
+        ['mixed case', 'JaVaScRiPt:alert(1)'],
+        ['a script behind three slashes', 'javascript:///%0aalert(1)'],
+        ['a script behind a port out of range', 'javascript://a:99999/%0aalert(1)'],
+        ['the other script', 'vbscript:msgbox(1)'],
+        ['data', 'data:text/html,x'],
+        ['a file', 'file:///etc/hosts'],
+        ['another program', 'ms-word:ofe|u|https://example.test/a.docx'],
+        // The link extension takes these by itself.
+        ['a file transfer', 'ftp://example.test/a'],
+        ['a text message', 'sms:+15550100'],
+    ];
+    const ALLOWED = ['https://example.test/a', 'http://example.test/', 'mailto:a@example.test', 'tel:+15550100', '/about', 'about/team', '#hours'];
+    let editor: Editor;
+
+    beforeEach(() => {
+        TestBed.configureTestingModule({ providers: [provideCoolmsEditor()] });
+    });
+    afterEach(() => editor?.destroy());
+
+    /** The link the editor itself is given, by its name in the registry. */
+    async function open(html: string, ...more: (Mark | Node)[]): Promise<Editor> {
+        await TestBed.inject(ApplicationInitStatus).donePromise;
+        const link = TestBed.inject(EditorExtensionRegistry).resolve(['link']);
+        editor = new Editor({ extensions: [Document, Paragraph, Text, ...more, ...link], content: html });
+        return editor;
+    }
+    const linked = (address: string) => `<p><a href="${address}">x</a></p>`;
+    const hrefs = () => [...new DOMParser().parseFromString(editor.getHTML(), 'text/html').querySelectorAll('a')].map((a) => a.getAttribute('href'));
+
+    it.each(ALLOWED)('to %s is kept as it is written', async (address) => {
+        await open(linked(address));
+        expect(hrefs()).toEqual([address]);
+    });
+
+    it.each(REFUSED)('to %s is read as its words', async (_name, address) => {
+        await open(linked(address));
+        expect(editor.getHTML()).toBe('<p>x</p>');
+    });
+
+    it.each(REFUSED)('is not made by a command: %s', async (_name, address) => {
+        await open('<p>words</p>');
+        editor.commands.selectAll();
+        expect(editor.commands.setLink({ href: address })).toBe(false);
+        expect(editor.getHTML()).toBe('<p>words</p>');
+    });
+
+    const picture = '<img src="data:image/png;base64,iVBORw0KGgo=">';
+    const aroundPicture = (): (string | null)[] => {
+        const read = new DOMParser().parseFromString(editor.getHTML(), 'text/html');
+        expect(read.querySelectorAll('img'), 'the picture stays').toHaveLength(1);
+
+        return [...read.querySelectorAll('a')].map((a) => a.getAttribute('href'));
+    };
+
+    it.each(ALLOWED)('to %s is kept around a picture', async (address) => {
+        await open(`<p><a href="${address}">${picture}</a></p>`, DocumentImageNode);
+        expect(aroundPicture()).toEqual([address]);
+    });
+
+    it.each(REFUSED)('is neither read nor made around a picture: %s', async (_name, address) => {
+        await open(`<p><a href="${address}">${picture}</a></p>`, DocumentImageNode);
+        expect(aroundPicture()).toEqual([]);
+        expect(editor.chain().setNodeSelection(1).setLink({ href: address }).run()).toBe(false);
+        expect(aroundPicture()).toEqual([]);
+        expect(editor.chain().setNodeSelection(1).setLink({ href: 'https://example.test/a' }).run()).toBe(true);
+        expect(aroundPicture()).toEqual(['https://example.test/a']);
+    });
+
+    const pasteOver = async (address: string): Promise<void> => {
+        await open('<p>words</p>');
+        editor.commands.selectAll();
+        editor.view.pasteText(address);
+    };
+
+    it.each([
+        'ftp://example.test/a', 'ftps://example.test/a', 'file:///etc/hosts', 'file://example.test/a',
+        // Known to the link library by name, without the slashes.
+        'file:etc/hosts', 'file:/etc/hosts', 'FILE:etc/hosts', 'file:8080/a', 'file:a@example.test',
+    ])('is not made by %s pasted over words', async (address) => {
+        await pasteOver(address);
+        expect(editor.getHTML()).toBe(`<p>${address}</p>`);
+    });
+
+    it.each([
+        ['https://example.test/a', 'https://example.test/a'],
+        // Without a scheme it is known by its ending, and `.test` is none.
+        ['example.com:8080/a', 'http://example.com:8080/a'],
+        ['localhost:8080/a', 'http://localhost:8080/a'],
+        ['mailto:a@example.com', 'mailto:a@example.com'],
+    ])('is made by %s pasted over words, which stay', async (address, href) => {
+        await pasteOver(address);
+        expect(hrefs()).toEqual([href]);
+        expect(editor.getText()).toBe('words');
+    });
+
+    describe('typed in the dialog', () => {
+        function dialog(address: string): { host: HTMLElement; closed: ReturnType<typeof vi.fn>; press: () => void } {
+            const closed = vi.fn();
+            TestBed.configureTestingModule({ providers: [{ provide: DialogRef, useValue: { close: closed } }] });
+            const fixture = TestBed.createComponent(EditorLinkDialogComponent);
+            fixture.componentInstance.url.set(address);
+            fixture.detectChanges();
+            const host = fixture.nativeElement as HTMLElement;
+
+            return { host, closed, press: () => host.querySelector('input')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' })) };
+        }
+        const apply = (host: HTMLElement) => host.querySelector<HTMLButtonElement>('.cms-btn-primary')!;
+
+        it.each(REFUSED)('%s is refused with its scheme named, by Apply and by Enter', (_name, address) => {
+            const { host, closed, press } = dialog(address);
+            expect(host.querySelector('[data-test=link-refused]')?.textContent).toBe(`Scheme "${address.split(':')[0].toLowerCase()}:" is not allowed`);
+            expect(host.querySelector('input')!.getAttribute('aria-invalid')).toBe('true');
+            expect(apply(host).disabled).toBe(true);
+            press();
+            expect(closed).not.toHaveBeenCalled();
+        });
+
+        it.each(ALLOWED)('%s is taken', (address) => {
+            const { host, closed, press } = dialog(address);
+            expect(host.querySelector('[data-test=link-refused]')).toBeNull();
+            expect(apply(host).disabled).toBe(false);
+            press();
+            expect(closed).toHaveBeenCalledExactlyOnceWith(address);
+        });
+    });
+
+    it('typed with nothing selected stands in the text as it was typed', async () => {
+        // Where bold is known: without it the tag says nothing, and the address goes in as it is either way.
+        await open('<p></p>', Bold);
+        const address = 'https://example.test/?a=<b>1</b>&copy=2';
+        const injector = { get: (token: unknown) => (token === Dialog ? { open: () => ({ closed: of(address) }) } : null) };
+        await new EditorOpenLinkDialogHandler().execute({}, { editor, injector } as unknown as EditorActionContext);
+
+        expect(editor.getText()).toBe(address);
+        expect(hrefs()).toEqual([address]);
     });
 });

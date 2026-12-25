@@ -1,6 +1,7 @@
 import { Dialog, DialogRef } from '@angular/cdk/dialog';
-import { Component, ChangeDetectionStrategy, inject, signal } from '@angular/core';
+import { Component, ChangeDetectionStrategy, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
+import { linkMayLead, linkScheme } from '@coolms/ui-client';
 import { firstValueFrom } from 'rxjs';
 import type { EditorActionContext, EditorActionHandler } from '../editor.types';
 
@@ -25,14 +26,19 @@ import type { EditorActionContext, EditorActionHandler } from '../editor.types';
                 <label class="cms-label" for="link-url">URL</label>
                 <input id="link-url" class="cms-input" type="url" autofocus
                        placeholder="https://example.com"
+                       [attr.aria-invalid]="refused() === null ? null : true"
+                       [attr.aria-describedby]="refused() === null ? null : 'link-url-error'"
                        [ngModel]="url()"
                        (ngModelChange)="url.set($event)"
                        (keydown.enter)="$event.preventDefault(); confirm()" />
+                @if (refused(); as why) {
+                    <p id="link-url-error" class="cms-field-error" role="alert" data-test="link-refused">{{ why }}</p>
+                }
             </div>
             <div class="cms-dialog-footer">
                 <button type="button" class="cms-btn cms-btn-sm" (click)="cancel()">Cancel</button>
                 <button type="button" class="cms-btn cms-btn-sm cms-btn-primary"
-                        [disabled]="url().trim() === ''"
+                        [disabled]="url().trim() === '' || refused() !== null"
                         (click)="confirm()">Apply</button>
             </div>
         </div>
@@ -41,11 +47,16 @@ import type { EditorActionContext, EditorActionHandler } from '../editor.types';
 export class EditorLinkDialogComponent {
     private readonly dialogRef = inject<DialogRef<string | null>>(DialogRef);
     readonly url = signal('');
+    /** Why the address cannot be a link: its scheme is not one a link may have. Null for one that can, or none yet. */
+    readonly refused = computed(() => {
+        const address = this.url().trim();
+        return linkMayLead(address) ? null : `Scheme "${linkScheme(address)}:" is not allowed`;
+    });
 
     cancel(): void { this.dialogRef.close(null); }
     confirm(): void {
         const u = this.url().trim();
-        if (u !== '') this.dialogRef.close(u);
+        if (u !== '' && this.refused() === null) this.dialogRef.close(u);
     }
 }
 
@@ -65,9 +76,10 @@ export class EditorOpenLinkDialogHandler implements EditorActionHandler {
 
         const { from, to } = ctx.editor.state.selection;
         if (from === to) {
-            // No selection -- insert the URL as visible text and link it.
+            // No selection -- insert the URL as visible text and link it. As text, not as HTML: `<b>` in an address
+            // makes nothing bold.
             ctx.editor.chain().focus()
-                .insertContent(url)
+                .insertContent({ type: 'text', text: url })
                 .setTextSelection({ from, to: from + url.length })
                 .setLink({ href: url })
                 .run();

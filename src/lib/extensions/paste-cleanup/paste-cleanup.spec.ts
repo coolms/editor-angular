@@ -86,11 +86,21 @@ describe('cleanPastedHtml', () => {
         expect(out).not.toContain('style=');
     });
 
-    it('drops javascript: hrefs', () => {
-        const word = '<p class="MsoNormal"><a href="javascript:alert(1)">x</a></p>';
-        const out = cleanPastedHtml(word);
-        expect(out).toContain('<a>x</a>');
-        expect(out).not.toContain('javascript:');
+    it.each([
+        ['a script', 'javascript:alert(1)'],
+        ['mixed case', 'JaVaScRiPt:alert(1)'],
+        ['a script behind three slashes', 'javascript:///%0aalert(1)'],
+        ['a script behind a port out of range', 'javascript://a:99999/%0aalert(1)'],
+        ['the other script', 'vbscript:msgbox(1)'],
+        ['data', 'data:text/html,x'],
+        ['a file', 'file:///etc/hosts'],
+        ['another program', 'ms-word:ofe|u|https://example.test/a.docx'],
+    ])('drops the address of a link to %s', (_name, address) => {
+        expect(cleanPastedHtml(`<p class="MsoNormal"><a href="${address}">x</a></p>`)).toContain('<a>x</a>');
+    });
+
+    it.each(['http://example.test/a', 'mailto:a@example.test', 'tel:+15550100', '/about', '#hours'])('keeps %s', (address) => {
+        expect(cleanPastedHtml(`<p class="MsoNormal"><a href="${address}">x</a></p>`)).toContain(`<a href="${address}">x</a>`);
     });
 
     it('normalises smart quotes only when asked', () => {
