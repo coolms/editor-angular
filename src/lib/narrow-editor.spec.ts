@@ -1,4 +1,5 @@
 import { vi } from 'vitest';
+import { userEvent } from 'vitest/browser';
 import { Component } from '@angular/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
@@ -186,4 +187,66 @@ describe('the document editor answers a change of its width, never of its height
         await settle(fixture);
         expect(fits).toHaveBeenCalled();
     });
+});
+
+/** A window closes as the key goes down; the rest of the press went on to the tool that had opened it, and opened it again. */
+describe('a window of the toolbar that is closed with Enter', () => {
+    const tool = (id: string, actionType: string, extension: string): EditorToolbarNodeManifest => ({
+        id, group: 'insert', priority: 10, icon: 'bi-link', label: id, actionType, actionParams: {}, extensions: [extension], stateKeys: [],
+    });
+    const NODES = [tool('Link', 'editor.openLinkDialog', 'link'), tool('Embed', 'embed.insert', 'dtmplEmbed')];
+    const windows = () => document.querySelectorAll('.cms-dialog').length;
+    let fixture: ComponentFixture<CoolmsEditorComponent>;
+
+    afterEach(() => {
+        fixture.destroy();
+        (fixture.nativeElement as HTMLElement).remove();
+        document.querySelectorAll('.cdk-overlay-container').forEach(c => c.replaceChildren());
+    });
+    const settle = async (): Promise<void> => {
+        for (let i = 0; i < 6; i++) {
+            await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+            fixture.detectChanges();
+        }
+    };
+
+    for (const [name, field, made] of [
+        ['Link', '#link-url', 'href="https://example.test/a"'],
+        ['Embed', '#embed-url', 'data-url="https://example.test/a"'],
+        ['Embed', '#embed-title', 'data-title="A film"'],
+    ]) {
+        it(`${name}, Enter in ${field}: stays closed, and the text has what was entered once`, async () => {
+            TestBed.configureTestingModule({
+                providers: [
+                    provideHttpClient(), provideHttpClientTesting(), provideCoolmsEditor(),
+                    { provide: EDITOR_MANIFEST_PROVIDER, useValue: { getProfile: () => ({ contributors: NODES, allowedWidgets: [] }) } },
+                ],
+            });
+            fixture = TestBed.createComponent(CoolmsEditorComponent);
+            const host = fixture.nativeElement as HTMLElement;
+            host.style.cssText = 'position:fixed;left:0;top:0;width:800px;height:500px';
+            document.body.appendChild(host);
+            fixture.componentRef.setInput('profile', 'document');
+            fixture.componentInstance.content.set('<p>One two three</p>');
+            fixture.detectChanges();
+            await settle();
+
+            await userEvent.click(host.querySelector(`button[aria-label="${name}"]`)!);
+            await settle();
+            expect(windows()).toBe(1);
+            await userEvent.click(document.querySelector(field === '#link-url' ? field : '#embed-url')!);
+            await userEvent.keyboard('https://example.test/a');
+            if (field === '#embed-title') {
+                await userEvent.click(document.querySelector(field)!);
+                await userEvent.keyboard('A film');
+            }
+            await userEvent.keyboard('{Enter}');
+            await settle();
+
+            expect(windows()).toBe(0);
+            const text = host.querySelector('.ProseMirror')!;
+            expect(text.innerHTML.split(made).length - 1).toBe(1);
+            expect(text.textContent).toContain('One two three');
+        }, 20000);
+    }
 });

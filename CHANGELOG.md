@@ -11,6 +11,8 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **The windows for a link and an embed stay closed after Enter**: the key press that closed one went on to the button that had
+  opened it, and an empty one opened again. The text was right all the same.
 - The page break's and the section break's tooltips are written without a dash.
 - **A page number in the text of a Word file stays a page number**: a page number, a number of pages and the number of a
   section's pages (`data-page-field`) are one piece in the text, with how they are written (`data-page-switches`) and
