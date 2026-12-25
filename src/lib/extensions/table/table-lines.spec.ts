@@ -246,7 +246,7 @@ describe("a table from a file: its cells' lines, margins and spacing", () => {
             rows.commands.focus('end');
             rows.commands.addRowAfter();
             expect(ids(rows, 'tr|th|td').slice(0, 3), 'with a row behind it').toEqual([A, B, C]);
-            expect(ids(rows, 'tr'), 'which is a new one').toEqual([A, null]);
+            expect(ids(rows, 'tr'), 'which looks like the one it is made from').toEqual([A, A]);
             await mountWith(inside);
             expect(ids((fixture.componentInstance as unknown as { tiptap: Editor }).tiptap, 'tr|th|td'), 'on a page').toEqual([null, null, null]);
         });

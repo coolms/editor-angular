@@ -11,6 +11,11 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **A row or a column more looks like the one beside it**, as in Word: it takes the row's height, and each cell the
+  borders, fill, alignment and paragraph format of the cell it is made from, its merged cells too, with what the file
+  says of them and the editor has no field for (`data-keep`). It was a bare one, so a
+  row more in a shaded table was white and had no lines. Tab in the last cell makes the same row. A row above one that
+  repeats on every page repeats too, so the ones after it go on repeating.
 - **The windows for a link and an embed stay closed after Enter**: the key press that closed one went on to the button that had
   opened it, and an empty one opened again. The text was right all the same.
 - The page break's and the section break's tooltips are written without a dash.
