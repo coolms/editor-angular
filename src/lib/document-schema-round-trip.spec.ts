@@ -535,6 +535,36 @@ describe('underline named by a profile', () => {
         expect(fixture.componentInstance.content()).toContain('data-label="Chart: Sales"');
     });
 
+    it('the notes of a document show the numbers its host gives, and the host hears them', async () => {
+        const { fixture, editor } = await mount(true);
+        const heard: string[] = [];
+        fixture.componentInstance.noteMarks.subscribe(marks => heard.push(marks.map(mark => mark.number).join(' ')));
+        editor.commands.setContent('<p>a<sup data-footnote="4">4</sup>b<sup data-footnote="2">2</sup></p>');
+        const drawn = (): (string | null)[] => [...(fixture.nativeElement as HTMLElement).querySelectorAll('sup')].map(mark => mark.getAttribute('data-note-number'));
+        expect(drawn()).toEqual(['1', '2']);
+
+        const saved = fixture.componentInstance.content();
+        fixture.componentRef.setInput('noteNumbering', { document: { footnote: { format: 'upperRoman', start: 3 } } });
+        fixture.detectChanges();
+        expect(drawn()).toEqual(['III', 'IV']);
+        expect(heard).toEqual(['1 2', 'III IV']);
+        expect(fixture.componentInstance.content(), 'nothing of it is saved').toBe(saved);
+        fixture.destroy();
+    });
+
+    it('a mark of a note is raised once, on a page whose stylesheet raises every sup too', async () => {
+        const { fixture, editor } = await mount(true);
+        editor.commands.setContent('<p>a<sup data-footnote="4">4</sup></p>');
+        const page = document.createElement('style');
+        page.textContent = 'sup { position: relative; top: -.5em; }';
+        document.head.append(page);
+        const { position, top } = getComputedStyle((fixture.nativeElement as HTMLElement).querySelector('sup')!);
+        const moved = `${position} ${top}`;
+        page.remove();
+        expect(moved).toBe('relative 0px');
+        fixture.destroy();
+    });
+
     it('a page number is known to the document editor, and to no other', async () => {
         for (const preserve of [true, false]) {
             const { fixture, editor } = await mount(preserve);

@@ -48,6 +48,30 @@ describe('Kept fragments -- locked, never lost', () => {
         expect(chips[0].getAttribute('contenteditable')).toBe('false');
     });
 
+    it('an endnote is the raised mark it is, not a chip, and is as locked as one', () => {
+        const other = new Editor({
+            element: host,
+            extensions: [Document, Paragraph, Text, KeptFragmentNode, KeptFragmentInlineNode, KeptFragmentGuard],
+            content: '<p>Text<span data-kept-fragment="e1" data-kind="endnote" data-label="Endnote" data-removable></span></p>'
+                + '<div data-kept-fragment="e2" data-kind="endnote" data-label="Endnote"></div>',
+        });
+        const mark = host.querySelector<HTMLElement>('.cms-kept-note[data-kept-fragment="e1"]')!;
+        expect(mark.classList.contains('cms-kept')).toBe(false);
+        expect(mark.querySelector('.cms-kept__label, .bi-lock')).toBeNull();
+        expect(mark.getAttribute('title')).toContain('Endnote');
+        expect(mark.getAttribute('contenteditable')).toBe('false');
+        expect(host.querySelector('[data-kept-fragment="e2"]')!.className, 'only a mark in the text is one').toBe('cms-kept');
+
+        const asked: KeptRemoveRequest[] = [];
+        host.addEventListener(KEPT_REMOVE_EVENT, e => asked.push((e as CustomEvent<KeptRemoveRequest>).detail));
+        mark.querySelector<HTMLButtonElement>('.cms-kept__remove')!.click();
+        expect(asked).toEqual([{ id: 'e1', label: 'Endnote' }]);
+        other.commands.selectAll();
+        other.commands.deleteSelection();
+        expect(keptIdsOf(other.state.doc)).toEqual(['e1', 'e2']);
+        other.destroy();
+    });
+
     it('an edit that would lose one is refused: selecting all and deleting leaves the document as it was', () => {
         editor.commands.selectAll();
         editor.commands.deleteSelection();

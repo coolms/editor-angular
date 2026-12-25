@@ -116,7 +116,12 @@ export interface TabSource {
     readonly defaultTabPx: number;
 }
 
+/** The size of a note's mark to the text it stands in, as the drawn page has it (and the editor's styles). */
+const NOTE_SCALE = 0.58;
+
 export interface FlowOptions {
+    /** The number a note's mark at this position shows; absent for any other position. */
+    readonly noteNumberAt?: (pos: number) => string | undefined;
     /** The writing width, for tables whose columns declare no width. */
     readonly contentWidthPx: number;
     /** The page, where floating tables are drawn beside the text; without it they are read in the text. */
@@ -454,7 +459,7 @@ function styled(block: FlowBlock, box: BlockBox | null): FlowBlock {
 function readBlock(
     node: ProseMirrorNode,
     offset: number,
-    { faceIsLoaded, tabs, spacings, indents }: Reading,
+    { faceIsLoaded, tabs, spacings, indents, noteNumberAt, measureBoxAt }: Reading,
     spaceAfterPx = 0,
 ): FlowBlock {
     const spacing = spacings.get(offset);
@@ -463,12 +468,15 @@ function readBlock(
     const spans: TextSpan[] = [];
 
     node.forEach((child, childOffset) => {
-        // A page number is as wide as its digits and has ONE position, so each digit is a span at that position.
-        // Any other non-text inline node adds no text and still occupies its position, which is exactly what keeps the
+        // A page number and a note's mark are as wide as their digits and have ONE position, so each digit is a span at
+        // that position. Any other non-text inline node adds no text and still occupies its position, which is exactly what keeps the
         // NEXT span's handle correct.
+        const number = child.isText ? undefined : noteNumberAt?.(contentStart + childOffset);
         const texts = PAGE_FIELD_NODE_NAME === child.type.name
             ? [...String(child.attrs['shown'])]
-            : undefined === child.text ? [] : [child.text];
+            : undefined !== number ? [...number] : undefined === child.text ? [] : [child.text];
+        const look = runStyle(child, faceIsLoaded);
+        const size = undefined === number ? undefined : look.fontSizePx ?? measureBoxAt(offset)?.fontSizePx;
 
         for (const text of texts) {
             spans.push({
@@ -477,7 +485,8 @@ function readBlock(
                 ...(child.marks.some((mark) => BOLD_MARKS.has(mark.type.name)) ? { bold: true } : {}),
                 ...(child.marks.some((mark) => ITALIC_MARKS.has(mark.type.name)) ? { italic: true } : {}),
                 at: contentStart + childOffset,
-                ...runStyle(child, faceIsLoaded),
+                ...look,
+                ...(undefined === size ? {} : { fontSizePx: size * NOTE_SCALE }),
             });
         }
     });

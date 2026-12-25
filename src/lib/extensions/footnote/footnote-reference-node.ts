@@ -77,8 +77,8 @@ export function nextFootnoteId(doc: ProseMirrorNode): number {
  *
  * `renderHTML` still writes the id as the element's text, because that is what
  * `DocumentHtmlWriter` emits and a round trip should not quietly change shape.
- * The CANVAS covers it with a CSS counter, which is always right and costs no
- * JavaScript -- see `.cms-footnote` in `editor.component.ts`.
+ * The CANVAS draws the mark empty and its number from `data-note-number`, which
+ * `note-numbers.ts` works out as the file numbers its notes.
  */
 export const FootnoteReferenceNode = Node.create({
     name: FOOTNOTE_REFERENCE_NODE_NAME,
@@ -125,5 +125,14 @@ export const FootnoteReferenceNode = Node.create({
         // PHP mapper reads the attribute rather than the text, so the two
         // cannot drift into disagreeing about which note this is.
         return ['sup', mergeAttributes(HTMLAttributes), 'number' === typeof id ? String(id) : ''];
+    },
+
+    addNodeView() {
+        return ({ node }) => {
+            const dom = document.createElement('sup');
+            dom.setAttribute(FOOTNOTE_ATTRIBUTE, String(node.attrs['id'] ?? ''));
+
+            return { dom };
+        };
     },
 });

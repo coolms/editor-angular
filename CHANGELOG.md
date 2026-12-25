@@ -16,6 +16,12 @@ predate this file would be a worse record than not having them.
   says of them and the editor has no field for (`data-keep`). It was a bare one, so a
   row more in a shaded table was white and had no lines. Tab in the last cell makes the same row. A row above one that
   repeats on every page repeats too, so the ones after it go on repeating.
+- **The marks of footnotes and endnotes show the numbers the file gives them**: i, ii, iii, letters, symbols or a custom
+  format, from the number the file starts at, and anew in each section or on each page where it says so (`noteNumbering`
+  input: the document's and each section's). They counted 1, 2, 3 whatever the file said. A mark is laid out as wide as
+  its number, and `noteMarks` tells a list of the notes the same numbers. Drawn only: nothing of it is saved.
+- **An endnote is a raised number in the text**, as in Word, in place of a box with the word Endnote. It is kept as it
+  came, as before; its Remove stands over the number while that is selected.
 - **The windows for a link and an embed stay closed after Enter**: the key press that closed one went on to the button that had
   opened it, and an empty one opened again. The text was right all the same.
 - The page break's and the section break's tooltips are written without a dash.
