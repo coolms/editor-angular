@@ -27,7 +27,7 @@ import type { EditorActionContext, EditorActionHandler } from '../editor.types';
                        placeholder="https://example.com"
                        [ngModel]="url()"
                        (ngModelChange)="url.set($event)"
-                       (keydown.enter)="confirm()" />
+                       (keydown.enter)="$event.preventDefault(); confirm()" />
             </div>
             <div class="cms-dialog-footer">
                 <button type="button" class="cms-btn cms-btn-sm" (click)="cancel()">Cancel</button>
