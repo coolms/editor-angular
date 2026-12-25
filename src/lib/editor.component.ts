@@ -49,11 +49,13 @@ import { faceIsLoaded, loadDocumentFonts, loadFontManifest } from './pagination/
 import { defaultTabPx, parseTabTokens } from './pagination/tab-stops';
 import { tabWidthKey, tabWidthsFrom } from './pagination/tab-widths';
 import { tableFloatPageKey } from './extensions/table/table-float-plugin';
-import { floatPushPx, pageAnchoredDownPx, textAnchoredDownPx, type FloatPage } from './extensions/table/table-float';
-import { floatTableAt, flowBlocksFromDoc, fontFamiliesIn, rowPositionOf, type BlockBox, type TabSource } from './pagination/flow-blocks';
+import {
+    drawnHeightPx, floatDrawing, floatPushPx, pageAnchoredDownPx, sharedRoom, textAnchoredDownPx, type FloatOnPage, type FloatPage,
+} from './extensions/table/table-float';
+import { floatTableAt, floatsOfPages, flowBlocksFromDoc, fontFamiliesIn, pageOpensAt, rowPositionOf, type BlockBox, type TabSource } from './pagination/flow-blocks';
 import { atFullSize } from './pagination/measure-at-full-size';
 import {
-    createPagination, gapHeightHost, lineBoxesFrom, lineBoxKey, paginationKey,
+    createPagination, gapHeightHost, lineBoxesFrom, lineBoxKey, pageContentTop, paginationKey,
     type PageGap,
 } from './pagination/pagination-extension';
 import { repeatedHeadersOf, type RepeatedHeader } from './pagination/repeated-headers';
@@ -2509,12 +2511,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                 // Read at full size (atFullSize, above): the visual box
                 // getBoundingClientRect() reports is then the real one, and agrees
                 // with `pagePx`, which comes from an unzoomed probe.
-                measureHeightAt: (pos: number): number | null => {
-                    const node = editor.view.nodeDOM(pos);
-                    if (!(node instanceof HTMLElement)) return null;
-
-                    return node.getBoundingClientRect().height;
-                },
+                measureHeightAt: (pos: number): number | null => drawnHeightPx(editor.view, pos),
                 // Computed lengths are read before any zoom applies (measured at
                 // zoom 0.982: a paragraph's margin-bottom read 10.9969px, .75em of
                 // the unzoomed 14.6625px body size), so they need nothing either.
@@ -2585,6 +2582,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         // the DOM version did, over the engine's coordinates instead of the
         // browser's.
         const gaps: PageGap[] = [];
+        const floatsByPage = floatsOfPages(items, pagination.pages);
         for (const start of pagination.pageStarts) {
             if (null === start.at) continue;
 
@@ -2611,7 +2609,8 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             // and tears the row in half across the seam.
             const table = undefined === start.rowIndex ? undefined : items[start.blockIndex];
             const at = undefined === start.rowIndex
-                ? start.at
+                ? pageOpensAt(editor.state.doc, start.at, start.insideBlock ? undefined : items[start.blockIndex],
+                    floatsByPage[start.page])
                 : rowPositionOf(editor.state.doc, start.blockIndex, start.rowIndex);
             // The row is gone for a frame after an edit removed it; there is
             // nothing to hang this page's gap on until the next measurement.
@@ -2633,10 +2632,12 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         // paragraph by its place on the page less where that paragraph's first line landed; one placed from the text by
         // its own offset, kept below the page's top margin as the engine keeps it.
         const downPx: Record<number, number> = {};
+        const placedFloats: FloatOnPage[] = [];
         items.forEach((item, index) => {
             const floats = isFlowTable(item) ? [] : item.floats ?? [];
             if (floats.length === 0) return;
-            const first = pagination.pages.flatMap((p) => p.lines).find((line) => line.paragraphIndex === index);
+            const page = pagination.pages.findIndex((p) => p.lines.some((line) => line.paragraphIndex === index));
+            const first = pagination.pages[page]?.lines.find((line) => line.paragraphIndex === index);
             if (undefined === first) return;
             for (const placed of floats) {
                 const from = floatTableAt.get(placed);
@@ -2644,9 +2645,18 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                 downPx[from.offset] = from.float.v === 'text'
                     ? textAnchoredDownPx(from.float, marginPx.top, first.yPx)
                     : pageAnchoredDownPx(from.float, marginPx.top, first.yPx);
+                placedFloats.push({
+                    offset: from.offset,
+                    page,
+                    side: floatDrawing(from.float, placed.widthPx, floatPage).side,
+                    paragraphPx: first.yPx,
+                    heightPx: placed.heightPx,
+                    footPx: first.yPx + downPx[from.offset] + placed.heightPx + placed.marginBottomPx,
+                    apart: from.float.overlapNever,
+                });
             }
         });
-        const drawnFloatPage = { ...floatPage, downPx };
+        const drawnFloatPage = { ...floatPage, downPx, boxes: sharedRoom(placedFloats) };
 
         // Meta only: the document does not change, so this neither enters the
         // undo history nor re-triggers onUpdate.
@@ -3069,7 +3079,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             // be in layout px too.
             const zoom = Number.parseFloat(getComputedStyle(surface).zoom) || 1;
             const surfaceTop = surface.getBoundingClientRect().top;
-            const actual  = (elements[0].getBoundingClientRect().bottom - surfaceTop) / zoom;
+            const actual  = (pageContentTop(elements[0]) - surfaceTop) / zoom;
             const desired = page * this.pagePitchPx + this.pageMarginTopPx;
             const delta   = desired - actual;
 

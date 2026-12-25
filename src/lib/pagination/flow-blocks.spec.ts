@@ -1,7 +1,7 @@
 import { Schema, type Node as ProseMirrorNode } from '@tiptap/pm/model';
-import { isFlowTable, type FlowBlock, type FlowItem } from '@coolms/document-engine';
+import { isFlowTable, type FlowBlock, type FlowFloatingTable, type FlowItem, type Page } from '@coolms/document-engine';
 
-import { flowBlocksFromDoc, fontFamiliesIn, rowPositionOf, type BlockBox, type FlowOptions }
+import { floatsOfPages, flowBlocksFromDoc, fontFamiliesIn, pageOpensAt, rowPositionOf, type BlockBox, type FlowOptions }
     from './flow-blocks';
 import { defaultTabPx, effectiveTabStops, parseTabTokens } from './tab-stops';
 
@@ -496,6 +496,52 @@ describe('flowBlocksFromDoc', () => {
             const at = rowPositionOf(doc, 1, 0);
             expect(at).not.toBeNull();
             expect(doc.nodeAt(at!)?.textContent).toBe('In the text');
+        });
+
+        // dessert.docx: a tall table and its paragraph went to the next page in the layout, and the page was opened after
+        // the table: its last rows were drawn over the foot of the page before and in the gap.
+        describe('a page that opens with their paragraph', () => {
+            const PLACED = 'h:margin v:text y:0';
+            const read = (...nodes: ProseMirrorNode[]): { doc: ProseMirrorNode; items: FlowItem[] } => {
+                const doc = schema.node('doc', null, nodes);
+                return { doc, items: flowBlocksFromDoc(doc, { ...options(), floatPage: PAGE, measureHeightAt: (at) => 100 + at }) };
+            };
+            /** The floating tables of these items, as a page has them. */
+            const pageWith = (...anchors: FlowItem[]): readonly FlowFloatingTable[] => anchors.flatMap((item) => (item as FlowBlock).floats ?? []);
+            const starts = (doc: ProseMirrorNode, item: FlowItem, page?: readonly FlowFloatingTable[]): string => {
+                const at = pageOpensAt(doc, item.at!, item, page);
+                return at === item.at ? 'the text' : `the table ${doc.nodeAt(at)?.textContent}`;
+            };
+
+            it('begins before the first of the tables that stand before it', () => {
+                const { doc, items } = read(paragraph('Before'), table(PLACED, 'One'), table(PLACED, 'Two'), paragraph('Anchor'));
+                expect(starts(doc, items[1]!, pageWith(items[1]!))).toBe('the table One');
+            });
+
+            it('begins at its text where the tables stayed on the page before, or it has none', () => {
+                const { doc, items } = read(paragraph('Before'), table(PLACED, 'One'), paragraph('Anchor'), paragraph('After'));
+                expect(starts(doc, items[1]!, pageWith())).toBe('the text');
+                expect(starts(doc, items[1]!)).toBe('the text');
+                expect(starts(doc, items[2]!, pageWith(items[1]!))).toBe('the text');
+            });
+
+            it('is told by the order of the tables, where two of one size stand on two pages', () => {
+                const doc = schema.node('doc', null, [table(PLACED, 'One'), paragraph('Anchor'), table(PLACED, 'Two'), paragraph('After')]);
+                const items = flowBlocksFromDoc(doc, { ...options(), floatPage: PAGE, measureHeightAt: () => 100 });
+                // The first table stayed on the page before, and its paragraph opens the page that has the second.
+                const laid = (...counts: number[]): readonly (readonly FlowFloatingTable[])[] => floatsOfPages(items,
+                    counts.map((count) => ({ floats: Array.from({ length: count }, () => ({ widthPx: 300, heightPx: 100 })) }) as unknown as Pick<Page, 'floats'>));
+                expect(starts(doc, items[0]!, laid(1, 1)[1])).toBe('the text');
+                expect(starts(doc, items[0]!, laid(0, 2)[1])).toBe('the table One');
+                expect(starts(doc, items[1]!, laid(1, 1)[1])).toBe('the table Two');
+            });
+
+            it('leaves a table that something stands behind where it is, and one after the paragraph', () => {
+                const { doc, items } = read(table(PLACED, 'One'), table(null, 'In the text'), table(PLACED, 'Two'), paragraph('Anchor'));
+                expect(starts(doc, items[1]!, pageWith(items[1]!))).toBe('the table Two');
+                const last = read(paragraph('Last'), table(PLACED, 'One'));
+                expect(starts(last.doc, last.items[0]!, pageWith(last.items[0]!))).toBe('the text');
+            });
         });
     });
 

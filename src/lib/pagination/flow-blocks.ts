@@ -1,6 +1,6 @@
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type {
-    BlockStyle, BorderSide, BorderStyle, FlowBlock, FlowFloatingTable, FlowItem, FlowTable, FlowTableCell, FlowTableRow, TabStop, TextSpan,
+    BlockStyle, BorderSide, BorderStyle, FlowBlock, FlowFloatingTable, FlowItem, FlowTable, FlowTableCell, FlowTableRow, Page, TabStop, TextSpan,
 } from '@coolms/document-engine';
 import { flowFloatOf, readTableFloat, type FloatPage, type TableFloat } from '../extensions/table/table-float';
 import { tableWidthPx } from '../extensions/table/table-float-plugin';
@@ -307,6 +307,49 @@ export function flowBlocksFromDoc(doc: ProseMirrorNode, given: FlowOptions): Flo
  * after the layout to draw a table placed from the page where the engine put it.
  */
 export const floatTableAt = new WeakMap<FlowFloatingTable, { readonly offset: number; readonly float: TableFloat }>();
+
+/**
+ * Which floating tables were laid out on each page. The layout places them in the order of the text and names none, so
+ * they are told by that order: never by their size, which two tables of a form often share.
+ */
+export function floatsOfPages(items: readonly FlowItem[], pages: readonly Pick<Page, 'floats'>[]): readonly (readonly FlowFloatingTable[])[] {
+    const inOrder = items.flatMap((item) => (isFlowTableItem(item) ? [] : item.floats ?? []));
+    let from = 0;
+
+    return pages.map((page) => {
+        const first = from;
+        from += page.floats.length;
+
+        return inOrder.slice(first, from);
+    });
+}
+
+/**
+ * Where a page that opens with a block begins in the document: before the floating tables that stand right before the
+ * block, are anchored to it and were laid out on this page with it. Begun after them, the page left them behind, over
+ * the foot of the page before.
+ *
+ * @param at     where the block's text begins
+ * @param opener what the page opens with
+ * @param onPage the floating tables of the page (floatsOfPages): one that is not there stayed on the page before, where
+ *               the text did not fit
+ */
+export function pageOpensAt(doc: ProseMirrorNode, at: number, opener: FlowItem | undefined, onPage: readonly FlowFloatingTable[] = []): number {
+    const floats = undefined === opener || isFlowTableItem(opener) ? [] : opener.floats ?? [];
+    if (floats.length === 0 || !floats.every((float) => onPage.includes(float))) return at;
+
+    const anchored = new Set(floats.map((float) => floatTableAt.get(float)?.offset));
+    const block = doc.resolve(at);
+    let opens = at;
+    let before = block.before(1);
+    for (let index = block.index(0) - 1; index >= 0; index--) {
+        before -= doc.child(index).nodeSize;
+        if (!anchored.has(before)) break;
+        opens = before;
+    }
+
+    return opens;
+}
 
 /** A table's placement where it floats in this layout: only with a page, and only where its file places it. */
 function floatOf(node: ProseMirrorNode, options: Pick<FlowOptions, 'floatPage'>): TableFloat | null {

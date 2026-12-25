@@ -1,3 +1,4 @@
+import type { EditorView } from '@tiptap/pm/view';
 import type { FlowFloatingTable, FlowTable } from '@coolms/document-engine';
 
 /** A floating table's placement from a Word file (`w:tblpPr`), as the server writes it: for drawing alone, never saved. */
@@ -30,6 +31,65 @@ export interface FloatPage {
      * position in the document, once the pages are laid out (see pageAnchoredDownPx). Absent before the first layout.
      */
     readonly downPx?: Readonly<Record<number, number>>;
+    /** What a table's box differs by from the table where another one shares its room, by its position (see sharedRoom). */
+    readonly boxes?: Readonly<Record<number, FloatBox>>;
+}
+
+/** What the box of a floating table, which other floats and the text keep clear of, differs by from the table itself. */
+export interface FloatBox {
+    /** More room below the table than its own clear space, or less where negative, in pixels. */
+    readonly belowPx: number;
+    /** The text keeps clear from the table's paragraph on, not only from its top. */
+    readonly fromParagraph: boolean;
+    /** The table's height as the layout counts it. */
+    readonly heightPx: number;
+}
+
+/** A floating table as the layout placed it, in pixels down its page. */
+export interface FloatOnPage {
+    /** The table's position in the document. */
+    readonly offset: number;
+    readonly page: number;
+    readonly side: FloatDrawing['side'];
+    /** The first line of the paragraph it is anchored to. */
+    readonly paragraphPx: number;
+    readonly heightPx: number;
+    /** Its foot, the clear space below it included. */
+    readonly footPx: number;
+    /** The file keeps it apart from other floating tables. */
+    readonly apart: boolean;
+}
+
+/**
+ * The boxes of the tables that share their room with another one on the same side of the page.
+ *
+ * Word draws two floating tables where the file places them, one over the other if need be. Two CSS floats never
+ * overlap: the later one went to the other side of the page, or below the first, and the text between them with it. So
+ * the first one's box ends where the later one's begins, at the later one's paragraph, and the later one's box keeps
+ * the text clear of both from there on: down to the lower of the two feet.
+ */
+export function sharedRoom(floats: readonly FloatOnPage[]): Record<number, FloatBox> {
+    const boxes: Record<number, FloatBox> = {};
+    const feet = new Map(floats.map((float) => [float, float.footPx]));
+    floats.forEach((later, index) => {
+        for (const first of floats.slice(0, index)) {
+            const foot = feet.get(first) ?? 0;
+            if (first.page !== later.page || first.side !== later.side || later.side === 'center') continue;
+            if (first.apart || later.apart || foot <= later.paragraphPx) continue;
+
+            feet.set(later, Math.max(feet.get(later) ?? 0, foot));
+            // A pixel less than its room, so that a rounding never makes the two meet; never less than nothing.
+            feet.set(first, Math.max(first.paragraphPx, later.paragraphPx - 1));
+            boxes[later.offset] = { belowPx: 0, fromParagraph: true, heightPx: later.heightPx };
+            boxes[first.offset] ??= { belowPx: 0, fromParagraph: false, heightPx: first.heightPx };
+        }
+    });
+    for (const [float, foot] of feet) {
+        const box = boxes[float.offset];
+        if (box !== undefined) boxes[float.offset] = { ...box, belowPx: foot - float.footPx };
+    }
+
+    return boxes;
 }
 
 const ANCHORS = new Set(['margin', 'page', 'text']);
@@ -100,23 +160,42 @@ export function floatDrawing(float: TableFloat, widthPx: number, page: FloatPage
 }
 
 /** The style of a floating table's wrapper: a CSS float at its side and offset, with the clear space text keeps. */
-export function floatStyle(float: TableFloat, widthPx: number, page: FloatPage, placedDownPx?: number): string {
+export function floatStyle(float: TableFloat, widthPx: number, page: FloatPage, placedDownPx?: number, box?: FloatBox): string {
     const drawn = floatDrawing(float, widthPx, page, placedDownPx);
     const columnPx = Math.max(0, page.widthPx - page.marginLeftPx - page.marginRightPx);
     const px = (n: number): string => `${Math.round(n * 100) / 100}px`;
-    const below = `margin-bottom: ${px(float.gap.bottom / TWIPS_PER_PX)}`;
+    const below = `margin-bottom: ${px(float.gap.bottom / TWIPS_PER_PX + (box?.belowPx ?? 0))}`;
     // Pushed down by a margin, a float would keep the text out of the room above it too, so a heading over the table
     // wrapped into the gap beside it. The shape that text avoids starts at the table, as the engine wraps it.
-    const down = drawn.downPx > 0
+    const down = drawn.downPx > 0 && box?.fromParagraph !== true
         ? `margin-top: ${px(drawn.downPx)}; shape-outside: inset(${px(drawn.downPx)} 0 0 0) margin-box`
         : `margin-top: ${px(drawn.downPx)}`;
-    const width = `width: ${px(widthPx)}`;
+    // Zoomed, a browser rounds a table's lines to whole pixels of the screen and draws it higher than it is counted: by
+    // that pixel a box that ends where another begins met it after all. So that box has the height that was counted,
+    // and the table may stand out of it. Tables that share their room are drawn whole, the later one on top: the cells
+    // of an editor's table are positioned, and those of the first one were drawn over the second one's upper line.
+    const height = box !== undefined && box.belowPx < 0 ? `; height: ${px(box.heightPx)}` : '';
+    const width = `width: ${px(widthPx)}${height}${box === undefined ? '' : '; isolation: isolate'}`;
     if (drawn.side === 'center') return [width, 'margin-left: auto', 'margin-right: auto', down, below].join('; ');
     if (drawn.side === 'left') {
         return [width, 'float: left', `margin-left: ${px(drawn.leftPx)}`, `margin-right: ${px(float.gap.right / TWIPS_PER_PX)}`, down, below].join('; ');
     }
     return [width, 'float: right', `margin-right: ${px(Math.max(0, columnPx - drawn.leftPx - widthPx))}`,
         `margin-left: ${px(float.gap.left / TWIPS_PER_PX)}`, down, below].join('; ');
+}
+
+/**
+ * How high the browser drew the block at a position. A floating table is measured by the table and not by the box around
+ * it: that can have the height the layout before counted (floatStyle), and measured by it a table that has grown or
+ * shrunk since would keep that height for good.
+ */
+export function drawnHeightPx(view: Pick<EditorView, 'nodeDOM'>, pos: number): number | null {
+    const node = view.nodeDOM(pos);
+    if (!(node instanceof HTMLElement)) return null;
+
+    const table = node.hasAttribute('data-floating') ? node.querySelector(':scope > table') : null;
+
+    return (table ?? node).getBoundingClientRect().height;
 }
 
 /**

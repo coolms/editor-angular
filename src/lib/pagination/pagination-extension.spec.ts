@@ -1,5 +1,5 @@
 import {
-    gapHeightHost, lineBoxesFrom, pageGapElement, repeatedHeaderElement, type PageGap,
+    gapHeightHost, lineBoxesFrom, pageContentTop, pageGapElement, repeatedHeaderElement, type PageGap,
 } from './pagination-extension';
 import type { FlowItem, PlacedLine, PlacedRow } from '@coolms/document-engine';
 import { loadPaginationEngine, resetPaginationEngine } from './engine';
@@ -23,6 +23,33 @@ import { tabWidthsFrom } from './tab-widths';
  */
 beforeAll(async () => {
     await loadPaginationEngine();
+});
+
+describe('pageContentTop', () => {
+    const drawn = (html: string): { gap: HTMLElement; top: (selector: string) => number } => {
+        document.body.innerHTML = `<div class="ProseMirror" style="font: 16px/20px sans-serif">${html}</div>`;
+        return {
+            gap: document.querySelector<HTMLElement>('.cms-page-gap')!,
+            top: (selector) => document.querySelector(selector)!.getBoundingClientRect().top,
+        };
+    };
+    afterEach(() => { document.body.innerHTML = ''; });
+    const GAP = '<div class="cms-page-gap" style="height: 100px"></div>';
+
+    it('is the paragraph after the floating tables, its space before it counted', () => {
+        const { gap, top } = drawn(`<p>Before</p>${GAP}<div data-floating style="float: left; height: 50px">Table</div>
+            <p id="first" style="margin: 30px 0 0">First</p>`);
+        expect(pageContentTop(gap)).toBe(top('#first'));
+        expect(top('#first') - gap.getBoundingClientRect().bottom).toBe(30);
+    });
+
+    it('is right under a gap inside a paragraph or a table', () => {
+        const inside = drawn(`<p>Before ${GAP}after</p><p style="margin-top: 30px">Next</p>`.replace(/div/g, 'span')
+            .replace('height: 100px', 'display: block; height: 100px'));
+        expect(pageContentTop(inside.gap)).toBe(inside.gap.getBoundingClientRect().bottom);
+        const row = drawn('<table><tbody><tr class="cms-page-gap"><td style="height: 60px"></td></tr><tr><td>Row</td></tr></tbody></table>');
+        expect(pageContentTop(row.gap)).toBe(row.gap.getBoundingClientRect().bottom);
+    });
 });
 
 /**
