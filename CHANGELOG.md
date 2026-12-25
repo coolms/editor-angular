@@ -13,8 +13,11 @@ predate this file would be a worse record than not having them.
 
 ## 2.0.0-alpha.9 (2026-12-26)
 
-- **It asks for `@coolms/document-engine` 0.1.0-alpha.11 or later**: line spacing as a Word file states it and
-  rows of an exact height are laid out by it, and an earlier one passes over them.
+- **Tabs and several spaces in a row stay in a document**, and a space at the end of a paragraph: opening one read each
+  tab and each run of spaces as a single space, so words set apart ran together, and a save wrote that into the file. Only
+  with `preserveDocumentFormatting`; a page is read as before.
+- **It asks for `@coolms/document-engine` 0.1.0-alpha.11 or later**: line spacing as a Word file states it is laid out by
+  it, and an engine before 0.1.0-alpha.10 passes over it.
 - **The text of a table cell stands where its file says**: in the middle or at the bottom of a cell that is higher than it
   (`data-cell-stands`, `center` or `bottom`). It was drawn at the top. Only drawn: what the file says is kept as before.
 - **A row or a column more looks like the one beside it**, as in Word: it takes the row's height, and each cell the

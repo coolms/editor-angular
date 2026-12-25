@@ -3633,6 +3633,8 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             // never replaced by an always-on default of the same name.
             extensions: uniqueByName([...tiptapUnits, ...uxUnits]),
             content:    initialContent,
+            // A document's spaces are its own: several in a row, one at the end. A page is read as HTML reads it.
+            parseOptions: { preserveWhitespace: this.preserveDocumentFormatting() },
             editable:   !untracked(() => this.readOnly()),
             onUpdate:   ({ editor }: { editor: Editor }) => {
                 const html = editor.getHTML();
