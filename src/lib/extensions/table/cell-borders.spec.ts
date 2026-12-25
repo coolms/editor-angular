@@ -72,6 +72,29 @@ describe("a table cell's own borders and shading", () => {
             expect([td.style.borderTopColor, td.style.borderLeftColor]).toEqual(['rgb(255, 0, 0)', 'rgb(0, 0, 0)']);
         });
 
+        it('the text of a cell stands in its middle or at its bottom where the file says so, in a row more too', () => {
+            editor = make('<table><tbody><tr><td data-cell-stands="center"><p>a</p></td><td data-cell-stands="bottom"><p>b</p></td><td data-cell-stands="both"><p>c</p></td>'
+                + '<td><p>d<br>d</p><p>d</p></td></tr></tbody></table>');
+            const page = document.createElement('div');
+            page.innerHTML = '<style>.stands td { vertical-align: top; height: 200px }</style>';
+            page.className = 'stands';
+            page.append(editor.view.dom);
+            document.body.append(page);
+            /** The room over the text and under it, in the drawn cells of a row. */
+            const room = (row: number): string[] => Array.from(editor.view.dom.querySelectorAll('tr')[row].cells, (cell) => {
+                const box = cell.getBoundingClientRect(), text = cell.querySelector('p')!.getBoundingClientRect(), over = text.top - box.top, under = box.bottom - text.bottom;
+                return Math.abs(over - under) < 24 ? 'middle' : over > under ? 'bottom' : 'top';
+            });
+            expect(room(0)).toEqual(['middle', 'bottom', 'top', 'top']);
+            expect(editor.getHTML().match(/data-cell-stands="(center|bottom)"/g)?.length).toBe(2);
+            expect(editor.getHTML(), 'nothing else is taken for a place').not.toContain('both');
+
+            editor.commands.setTextSelection(4);
+            editor.commands.addRowAfter();
+            expect(room(1)).toEqual(['middle', 'bottom', 'top', 'top']);
+            page.remove();
+        });
+
         it('the table menu offers borders and fill for a document only, and a preset chosen there sets them', () => {
             const menu = (forDocument: boolean): HTMLElement => {
                 editor = new Editor({ extensions: [Document, Paragraph, Text, CmsTable, TableRow, CmsTableCell, CmsTableHeader, ...(forDocument ? [CmsParagraphFormatExtension] : [])], content: TABLE });

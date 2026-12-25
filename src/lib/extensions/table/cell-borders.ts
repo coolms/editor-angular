@@ -6,6 +6,8 @@ import { CellSelection, TableMap } from '@tiptap/pm/tables';
 export const CELL_OWN_LINES_ATTRIBUTE = 'data-cell-lines';
 /** A cell's own shading, a fill colour (`data-shading="RRGGBB"`), saved. */
 export const CELL_SHADING_ATTRIBUTE = 'data-shading';
+/** Where the text stands in a cell higher than it (`center` or `bottom`; none: at the top). Only to be drawn: a save does not read it. */
+export const CELL_STANDS_ATTRIBUTE = 'data-cell-stands';
 
 export type Side = 'top' | 'right' | 'bottom' | 'left';
 export const SIDES: readonly Side[] = ['top', 'right', 'bottom', 'left'];
@@ -126,7 +128,7 @@ export function setCellShading(editor: Editor, color: string | null): boolean {
     return true;
 }
 
-/** The attributes that keep a cell's own borders and shading while the document is open, and write them back. */
+/** The attributes that keep a cell's own borders, its shading and the place of its text while the document is open, and write them back. */
 export const cellOwnFormatAttributes = () => ({
     cellLines: {
         default: null as string | null,
@@ -142,5 +144,14 @@ export const cellOwnFormatAttributes = () => ({
         },
         renderHTML: (attrs: Record<string, unknown>): Record<string, string> =>
             typeof attrs['shading'] === 'string' ? { [CELL_SHADING_ATTRIBUTE]: attrs['shading'] } : {},
+    },
+    stands: {
+        default: null as string | null,
+        parseHTML: (element: HTMLElement): string | null => {
+            const value = element.getAttribute(CELL_STANDS_ATTRIBUTE);
+            return value === 'center' || value === 'bottom' ? value : null;
+        },
+        renderHTML: (attrs: Record<string, unknown>): Record<string, string> =>
+            typeof attrs['stands'] === 'string' ? { [CELL_STANDS_ATTRIBUTE]: attrs['stands'] } : {},
     },
 });
