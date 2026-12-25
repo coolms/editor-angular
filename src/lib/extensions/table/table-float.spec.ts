@@ -201,20 +201,21 @@ describe('floatPushPx', () => {
  */
 describe('sharedRoom', () => {
     const at = (offset: number, paragraphPx: number, footPx: number, more: Partial<FloatOnPage> = {}): FloatOnPage =>
-        ({ offset, page: 2, side: 'right', paragraphPx, footPx, apart: false, ...more });
+        ({ offset, page: 2, side: 'right', paragraphPx, heightPx: footPx - paragraphPx, footPx, apart: false, ...more });
 
     it('ends the first box where the second begins, and gives the second the room of both', () => {
         expect(sharedRoom([at(5, 100, 168), at(9, 163, 273)])).toEqual({
-            5: { belowPx: -6, fromParagraph: false }, 9: { belowPx: 0, fromParagraph: true },
+            5: { belowPx: -6, fromParagraph: false, heightPx: 68 }, 9: { belowPx: 0, fromParagraph: true, heightPx: 110 },
         });
         expect(sharedRoom([at(5, 100, 300), at(9, 163, 200)]), 'the second is the shorter one').toEqual({
-            5: { belowPx: -138, fromParagraph: false }, 9: { belowPx: 100, fromParagraph: true },
+            5: { belowPx: -138, fromParagraph: false, heightPx: 200 }, 9: { belowPx: 100, fromParagraph: true, heightPx: 37 },
         });
     });
 
     it('hands the room on through three of them, and takes no more from a box than it has', () => {
         expect(sharedRoom([at(1, 0, 300), at(2, 0, 100), at(3, 50, 80)])).toEqual({
-            1: { belowPx: -300, fromParagraph: false }, 2: { belowPx: -51, fromParagraph: true }, 3: { belowPx: 220, fromParagraph: true },
+            1: { belowPx: -300, fromParagraph: false, heightPx: 300 }, 2: { belowPx: -51, fromParagraph: true, heightPx: 100 },
+            3: { belowPx: 220, fromParagraph: true, heightPx: 30 },
         });
     });
 
@@ -236,7 +237,7 @@ describe('sharedRoom', () => {
         const doc = schema.node('doc', null, [schema.node('table', { float }), schema.node('table', { float })]);
         const plugin = tableFloatPlugin();
         const state = EditorState.create({ doc, plugins: [plugin] });
-        const boxes = { 0: { belowPx: -6, fromParagraph: false }, 2: { belowPx: 0, fromParagraph: true } };
+        const boxes = { 0: { belowPx: -6, fromParagraph: false, heightPx: 68 }, 2: { belowPx: 0, fromParagraph: true, heightPx: 110 } };
         const drawn = state.apply(state.tr.setMeta(tableFloatPageKey, { ...PAGE, boxes }));
 
         const styles = (plugin.props.decorations!.call(plugin, drawn) as DecorationSet).find()
@@ -248,6 +249,36 @@ describe('sharedRoom', () => {
         expect(styles[1]).toContain('margin-bottom: 6px');
         expect(styles[0], 'text above it runs beside it').toContain('shape-outside');
         expect(styles[1]).not.toContain('shape-outside');
+    });
+
+    it('keeps them on one side where a browser draws the first table higher than it is counted, as it does zoomed', () => {
+        const right = readTableFloat('h:margin xspec:right v:text y:-40 gap:180,180,0,0')!;
+        const boxes = sharedRoom([at(1, 0, 100), at(2, 96, 153)]);
+        const style = (offset: number, downPx: number): string => floatStyle(right, 338, PAGE, downPx, boxes[offset]);
+        expect(style(1, 0)).toContain('height: 100px');
+        expect(style(2, -2), 'the text keeps clear of the second as it is drawn').not.toContain('height');
+
+        document.body.innerHTML = `<div style="width: 698px; font: 16px/24px monospace">
+            <div data-table style="${style(1, 0)}"><div style="height: 101.4px"></div></div>${'<p style="margin: 0">One</p>'.repeat(4)}
+            <div data-table style="${style(2, -2)}"><div style="height: 61.4px"></div></div><p style="margin: 0">${'words '.repeat(60)}</p></div>`;
+        const [first, second] = [...document.querySelectorAll('[data-table]')].map((table) => table.getBoundingClientRect());
+        expect([second.right, second.top - first.top]).toEqual([first.right, 94]);
+        document.body.innerHTML = '';
+    });
+
+    it('draws the later one whole over the first, its upper line too', () => {
+        const right = readTableFloat('h:margin xspec:right v:text y:-40 gap:180,180,0,0')!;
+        const boxes = sharedRoom([at(1, 0, 100), at(2, 96, 153)]);
+        // As the editor's tables: the line is the table's own, the cells in it are positioned.
+        const table = (name: string, offset: number, downPx: number): string =>
+            `<div style="${floatStyle(right, 338, PAGE, downPx, boxes[offset])}"><div data-${name} style="border: 2px solid; background: white"><div style="position: relative; height: 56px"></div></div></div>`;
+        document.body.innerHTML = `<div style="width: 698px; font: 16px/24px monospace">${table('first', 1, 0).replace('56px', '96px')}
+            ${'<p style="margin: 0">One</p>'.repeat(4)}${table('second', 2, -2)}<p style="margin: 0">words</p></div>`;
+        const [first, second] = ['first', 'second'].map((name) => document.querySelector<HTMLElement>(`[data-${name}]`)!);
+        const line = second.getBoundingClientRect();
+        expect(line.top, 'the subject: they overlap').toBeLessThan(first.getBoundingClientRect().bottom);
+        expect(document.elementFromPoint(line.left + 40, line.top + 1)).toBe(second);
+        document.body.innerHTML = '';
     });
 
     it('draws both tables where the file places them, with the text clear of both', () => {

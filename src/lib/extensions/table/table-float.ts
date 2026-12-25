@@ -40,6 +40,8 @@ export interface FloatBox {
     readonly belowPx: number;
     /** The text keeps clear from the table's paragraph on, not only from its top. */
     readonly fromParagraph: boolean;
+    /** The table's height as the layout counts it. */
+    readonly heightPx: number;
 }
 
 /** A floating table as the layout placed it, in pixels down its page. */
@@ -50,6 +52,7 @@ export interface FloatOnPage {
     readonly side: FloatDrawing['side'];
     /** The first line of the paragraph it is anchored to. */
     readonly paragraphPx: number;
+    readonly heightPx: number;
     /** Its foot, the clear space below it included. */
     readonly footPx: number;
     /** The file keeps it apart from other floating tables. */
@@ -76,8 +79,8 @@ export function sharedRoom(floats: readonly FloatOnPage[]): Record<number, Float
             feet.set(later, Math.max(feet.get(later) ?? 0, foot));
             // A pixel less than its room, so that a rounding never makes the two meet; never less than nothing.
             feet.set(first, Math.max(first.paragraphPx, later.paragraphPx - 1));
-            boxes[later.offset] = { belowPx: 0, fromParagraph: true };
-            boxes[first.offset] ??= { belowPx: 0, fromParagraph: false };
+            boxes[later.offset] = { belowPx: 0, fromParagraph: true, heightPx: later.heightPx };
+            boxes[first.offset] ??= { belowPx: 0, fromParagraph: false, heightPx: first.heightPx };
         }
     });
     for (const [float, foot] of feet) {
@@ -166,7 +169,12 @@ export function floatStyle(float: TableFloat, widthPx: number, page: FloatPage, 
     const down = drawn.downPx > 0 && box?.fromParagraph !== true
         ? `margin-top: ${px(drawn.downPx)}; shape-outside: inset(${px(drawn.downPx)} 0 0 0) margin-box`
         : `margin-top: ${px(drawn.downPx)}`;
-    const width = `width: ${px(widthPx)}`;
+    // Zoomed, a browser rounds a table's lines to whole pixels of the screen and draws it higher than it is counted: by
+    // that pixel a box that ends where another begins met it after all. So that box has the height that was counted,
+    // and the table may stand out of it. Tables that share their room are drawn whole, the later one on top: the cells
+    // of an editor's table are positioned, and those of the first one were drawn over the second one's upper line.
+    const height = box !== undefined && box.belowPx < 0 ? `; height: ${px(box.heightPx)}` : '';
+    const width = `width: ${px(widthPx)}${height}${box === undefined ? '' : '; isolation: isolate'}`;
     if (drawn.side === 'center') return [width, 'margin-left: auto', 'margin-right: auto', down, below].join('; ');
     if (drawn.side === 'left') {
         return [width, 'float: left', `margin-left: ${px(drawn.leftPx)}`, `margin-right: ${px(float.gap.right / TWIPS_PER_PX)}`, down, below].join('; ');
