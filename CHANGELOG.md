@@ -11,6 +11,8 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **The text of a table cell stands where its file says**: in the middle or at the bottom of a cell that is higher than it
+  (`data-cell-stands`, `center` or `bottom`). It was drawn at the top. Only drawn: what the file says is kept as before.
 - **A row or a column more looks like the one beside it**, as in Word: it takes the row's height, and each cell the
   borders, fill, alignment and paragraph format of the cell it is made from, its merged cells too, with what the file
   says of them and the editor has no field for (`data-keep`). It was a bare one, so a

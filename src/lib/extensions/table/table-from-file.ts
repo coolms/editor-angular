@@ -8,12 +8,12 @@ import { readOwnLines, SIDES } from './cell-borders';
 /** Word's cell margins where the file says nothing: none above and below, 108 twips (0.19 cm) at the sides. */
 export const WORD_CELL_MARGIN_TWIPS = { vertical: 0, horizontal: 108 } as const;
 
-/** Whether a table comes from a file: it states one of its own facts, or one of its cells states its lines. */
+/** Whether a table comes from a file: it states one of its own facts, or one of its cells does. */
 function isFromFile(table: PmNode): boolean {
     const a = table.attrs;
     if (['widthTwips', 'borderEighths', 'cellMarginTwips', 'cellMarginHorizontalTwips'].some((k) => typeof a[k] === 'number')) return true;
     let lines = false;
-    table.descendants((n) => { if (typeof n.attrs['lines'] === 'string' || typeof n.attrs['cellLines'] === 'string' || typeof n.attrs['shading'] === 'string') lines = true; return !lines; });
+    table.descendants((n) => { if (['lines', 'cellLines', 'shading', 'stands'].some((k) => typeof n.attrs[k] === 'string')) lines = true; return !lines; });
     return lines;
 }
 
@@ -73,7 +73,8 @@ export function tableFromFilePlugin(): Plugin {
                             const own = ownLinesStyle(node.attrs['cellLines']);
                             const look = lined ? [lines ?? unstated, own].filter((s) => s !== null && s !== '').join('; ') : null;
                             const fill = typeof node.attrs['shading'] === 'string' ? `background-color: #${node.attrs['shading']}` : null;
-                            drawn.push(Decoration.node(at, at + node.nodeSize, { style: [padding, look, fill].filter((s) => s !== null && s !== '').join('; ') }));
+                            const stands = node.attrs['stands'] === 'center' ? 'vertical-align: middle' : node.attrs['stands'] === 'bottom' ? 'vertical-align: bottom' : null;
+                            drawn.push(Decoration.node(at, at + node.nodeSize, { style: [padding, look, fill, stands].filter((s) => s !== null && s !== '').join('; ') }));
                             return true;
                         }
                         if (node.type.name === 'paragraph' && parent !== null && (parent.type.name === 'tableCell' || parent.type.name === 'tableHeader')) {
