@@ -8,7 +8,7 @@ import Heading from '@tiptap/extension-heading';
 import { CmsListItem } from '../extensions/paragraph-format/list-item-format';
 import { CmsBulletList, CmsOrderedList } from '../extensions/paragraph-format/outer-lists';
 import Blockquote from '@tiptap/extension-blockquote';
-import Link from '@tiptap/extension-link';
+import { cmsLink } from '../extensions/link/cms-link';
 import Document from '@tiptap/extension-document';
 import Paragraph from '@tiptap/extension-paragraph';
 import { shownIndentAttributes } from '../extensions/paragraph-format/paragraph-indent';
@@ -151,7 +151,7 @@ export function provideCoolmsEditor(): Provider[] {
                 extensions.register('orderedList', () => CmsOrderedList);
                 extensions.register('listItem',    () => CmsListItem);
                 extensions.register('blockquote',  () => Blockquote);
-                extensions.register('link',        () => Link.configure({ openOnClick: false }));
+                extensions.register('link',        () => cmsLink());
                 // Grid layout primitives -- three factories because the
                 // EditorExtensionRegistry maps one name to one Tiptap unit
                 // and gridLayout / gridRow / gridColumn are three nodes.
