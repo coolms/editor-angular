@@ -11,6 +11,11 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- The page break's and the section break's tooltips are written without a dash.
+- **A page number in the text of a Word file stays a page number**: a page number, a number of pages and the number of a
+  section's pages (`data-page-field`) are one piece in the text, with how they are written (`data-page-switches`) and
+  their format around them, and a save sends them back. They were turned into the number last shown, the same on every
+  page. The piece shows that number, is laid out as wide as it, and `#` where the file has none yet.
 - **What a Word file says and the editor has no field for goes back into the file**: a paragraph, a heading, a list item,
   a table's row and cell and a run of text carry the server's id for it (`data-keep`) through the edit, a split and a
   copy, and a save sends it back. Borders, small caps or turned text are then no longer lost by a first save. The id

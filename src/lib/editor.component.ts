@@ -26,6 +26,7 @@ import { InheritedRunValuesExtension, parseInherited, type InheritedRunValues } 
 import { DocumentImageNode } from './extensions/image/document-image-node';
 import { FootnoteReferenceNode } from './extensions/footnote/footnote-reference-node';
 import { SectionBreakNode } from './extensions/page-break/section-break-node';
+import { PageFieldNode } from './extensions/page-field/page-field-node';
 import { CmsParagraphFormatExtension } from './extensions/paragraph-format/paragraph-format-extension';
 import { CmsKeptFormat, CmsKeptRunFormat } from './extensions/kept-format/kept-format';
 import { CmsTextAlignExtension } from './extensions/align/text-align-extension';
@@ -960,6 +961,12 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
         .cms-editor__mount .ProseMirror sup[data-footnote]::before {
             content: counter(cms-footnote);
             font-size: .7rem;
+        }
+        /* A page number is one piece. Where the file has no number for it yet, it is still seen. */
+        .cms-editor__mount .ProseMirror span[data-page-field]:empty::before { content: '#'; }
+        .cms-editor__mount .ProseMirror span[data-page-field].ProseMirror-selectednode {
+            outline: 2px solid var(--cms-accent);
+            outline-offset: 1px;
         }
         /* The mount's own scrollbar is the workspace scrollbar now; keep the
          * sheet from being clipped when the paper is wider than the pane. */
@@ -3540,7 +3547,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             // for why this one is not simply always on too.
             ...(this.preserveDocumentFormatting()
                 ? [
-                    Underline, DocumentImageNode, FootnoteReferenceNode,
+                    Underline, DocumentImageNode, FootnoteReferenceNode, PageFieldNode,
                     // A pasted picture comes in as the file can hold it, or not at all.
                     createPictureIntake({
                         tallest: () => this.tallestPicture(),

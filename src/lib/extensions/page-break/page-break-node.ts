@@ -77,7 +77,7 @@ export const PageBreakNode = Node.create({
             const dom = document.createElement('div');
             dom.className = 'cms-page-break';
             dom.setAttribute('contenteditable', 'false');
-            dom.setAttribute('title', 'Page break — content after this starts on a new page');
+            dom.setAttribute('title', 'Page break: content after this starts on a new page');
 
             const label = document.createElement('span');
             label.className = 'cms-page-break__label';
