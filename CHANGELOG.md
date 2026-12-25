@@ -11,6 +11,10 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+## 2.0.0-alpha.9 (2026-12-26)
+
+- **It asks for `@coolms/document-engine` 0.1.0-alpha.11 or later**: line spacing as a Word file states it, rows of an exact height and
+  the lines that go below two floating tables are laid out by it, and an earlier one passes over them.
 - **The text of a table cell stands where its file says**: in the middle or at the bottom of a cell that is higher than it
   (`data-cell-stands`, `center` or `bottom`). It was drawn at the top. Only drawn: what the file says is kept as before.
 - **A row or a column more looks like the one beside it**, as in Word: it takes the row's height, and each cell the
@@ -84,9 +88,9 @@ predate this file would be a worse record than not having them.
   the table, whose last rows were left over the foot of the page before and in the gap between the pages.
 - **Two floating tables on one side of the page stand where the file places them**, one over the other where it lets
   them: as CSS floats they may not meet, so the second was drawn at the other side, and the text went below both.
-- **A row is drawn as tall as its file states**: a row height (`data-height`, Word's `w:trHeight`) is drawn as a floor, as Word draws an at-least height and as the layout already counted it. Before, the layout and the page disagreed about every such row (dessert.docx: 24px counted, 19.7px drawn), so its tables came out short and whatever was anchored below them sat high. Drawn by decoration: nothing is added to the saved HTML.
-- **A floating table moved down from its paragraph lands where the layout put it**: where earlier floats left its box too little room at its paragraph, CSS moved the box down whole, its top margin with it (dessert.docx page 1: 22px low). The push is measured after drawing and taken off its margin, once per layout pass; a table still off after that is left as drawn and named in one debug line.
-- **A table from a file draws no space of its own**, as in Word, where the paragraphs' spacing does that work, and as the layout counts it: the editor's .5em/.75em around such a table (and every floating one) is gone. Once rows were drawn at their stated height, it was a 19px drift per table that put a page's last rows past its bottom margin (dessert.docx: 20 table lines outside a page, now 2). Tables written in the editor keep their space.
+- **A row is drawn as tall as its file states**: a row height (`data-height`, Word's `w:trHeight`) is drawn as a floor, as Word draws an at-least height and as the layout already counted it. Before, the layout and the page disagreed about every such row (in one test file: 24px counted, 19.7px drawn), so its tables came out short and whatever was anchored below them sat high. Drawn by decoration: nothing is added to the saved HTML.
+- **A floating table moved down from its paragraph lands where the layout put it**: where earlier floats left its box too little room at its paragraph, CSS moved the box down whole, its top margin with it (on the first page of a test file: 22px low). The push is measured after drawing and taken off its margin, once per layout pass; a table still off after that is left as drawn and named in one debug line.
+- **A table from a file draws no space of its own**, as in Word, where the paragraphs' spacing does that work, and as the layout counts it: the editor's .5em/.75em around such a table (and every floating one) is gone. Once rows were drawn at their stated height, it was a 19px drift per table that put a page's last rows past its bottom margin (in one test file: 20 table lines outside a page, now 2). Tables written in the editor keep their space.
 - **The sheet is fitted and laid out again only when the editor's width changes**, never when only its height does: a host that grows with its content no longer answers a redraw with another layout.
 - **A table of a Word file stays that table when another is deleted or it gets a row**: it carries the server's id for
   what its file says of it (`data-keep`), its style, caption and place on the page, through the edit and in a copy.
