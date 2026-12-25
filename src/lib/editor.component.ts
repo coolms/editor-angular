@@ -4,14 +4,17 @@ import {
     model, output, signal, untracked, viewChild,
 } from '@angular/core';
 import { NgComponentOutlet, NgTemplateOutlet } from '@angular/common';
+import { HttpClient } from '@angular/common/http';
 import { CdkConnectedOverlay, CdkOverlayOrigin, type ConnectedPosition } from '@angular/cdk/overlay';
 import { Editor } from '@tiptap/core';
+import { catchError, firstValueFrom, of } from 'rxjs';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import {
     ContentAdapter, EDITOR_MANIFEST_PROVIDER, EDITOR_TRANSLATE,
     EditorActionContext, EditorProfileManifest, EditorToolbarNodeManifest,
 } from './editor.types';
 import { TABLE_BUBBLE_MENU_DATA, TableBubbleMenuComponent } from './extensions/table/table-bubble-menu.component';
+import { createPictureIntake } from './extensions/image/picture-intake-extension';
 import { PICTURE_TOOLS_DATA, PictureToolsComponent, selectedPicture } from './extensions/image/picture-tools.component';
 import { FORM_FIELD_EDIT_EVENT, FormFieldEditEventDetail } from './extensions/form-field/form-field-node-view';
 import { KEPT_REMOVE_EVENT, KeptFragmentGuard, KeptFragmentInlineNode, KeptFragmentNode, type KeptRemoveRequest } from './extensions/kept-fragment/kept-fragment-nodes';
@@ -23,6 +26,7 @@ import { InheritedRunValuesExtension, parseInherited, type InheritedRunValues } 
 import { DocumentImageNode } from './extensions/image/document-image-node';
 import { FootnoteReferenceNode } from './extensions/footnote/footnote-reference-node';
 import { SectionBreakNode } from './extensions/page-break/section-break-node';
+import { PageFieldNode } from './extensions/page-field/page-field-node';
 import { CmsParagraphFormatExtension } from './extensions/paragraph-format/paragraph-format-extension';
 import { CmsKeptFormat, CmsKeptRunFormat } from './extensions/kept-format/kept-format';
 import { CmsTextAlignExtension } from './extensions/align/text-align-extension';
@@ -960,6 +964,12 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
             content: counter(cms-footnote);
             font-size: .7rem;
         }
+        /* A page number is one piece. Where the file has no number for it yet, it is still seen. */
+        .cms-editor__mount .ProseMirror span[data-page-field]:empty::before { content: '#'; }
+        .cms-editor__mount .ProseMirror span[data-page-field].ProseMirror-selectednode {
+            outline: 2px solid var(--cms-accent);
+            outline-offset: 1px;
+        }
         /* The mount's own scrollbar is the workspace scrollbar now; keep the
          * sheet from being clipped when the paper is wider than the pane. */
         /* The SCROLLER owns the overflow and the desk; the mount owns the
@@ -1589,6 +1599,7 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
              * pull on either side where the document can be changed. */
             .cms-picture { vertical-align: bottom; line-height: 0; }
             .cms-picture.ProseMirror-selectednode .cms-picture__frame { outline: 2px solid var(--cms-accent); outline-offset: 1px; }
+            .cms-picture__out-of-reach { display: inline-block; box-sizing: border-box; padding: 6px; overflow: hidden; border: 1px dashed var(--cms-border); color: var(--cms-text-muted); font-size: 12px; line-height: 1.3; }
             .cms-picture__corner { display: none; position: absolute; bottom: -6px; width: 12px; height: 12px; box-sizing: border-box; border: 2px solid var(--cms-accent); background: var(--cms-surface); }
             .cms-picture__corner--bottom-left { left: -6px; cursor: nesw-resize; }
             .cms-picture__corner--bottom-right { right: -6px; cursor: nwse-resize; }
@@ -1734,6 +1745,11 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
      * Nothing is removed until then.
      */
     readonly keptRemoveRequested = output<KeptRemoveRequest>();
+    /**
+     * How many pictures of a paste or a drop did not come in: a document holds a picture itself and not the address of
+     * one, and some kinds cannot be read here. The host says it to the person.
+     */
+    readonly picturesLeftOut = output<number>();
 
     /**
      * Show the content without letting it change: for a person who may read it and not write it. The toolbar is
@@ -3351,6 +3367,32 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         this.stateTick.update((t: number) => t + 1);
     }
 
+    /** A stored picture, asked for as the person signed in; null when they may not have it or it is gone. */
+    private async storedPicture(address: string): Promise<Blob | null> {
+        const http = this.injector.get(HttpClient, null);
+        if (http === null) return null;
+
+        return firstValueFrom(http.get(address, { responseType: 'blob' }).pipe(catchError(() => of(null))));
+    }
+
+    /** The height the page leaves for the text, in points; null for a content without pages. */
+    private tallestPicture(): number | null {
+        const page = this.pageGeometry();
+        if (page === null) return null;
+        const measure = document.createElement('div');
+        measure.style.cssText = 'position:absolute;visibility:hidden;width:0';
+        this.host.nativeElement.append(measure);
+        const pixels = (length: string): number => {
+            measure.style.height = length;
+
+            return measure.offsetHeight;
+        };
+        const height = pixels(page.height) - pixels(page.margins?.top ?? '20mm') - pixels(page.margins?.bottom ?? '20mm');
+        measure.remove();
+
+        return height > 0 ? height * 0.75 : null;
+    }
+
     isActive(node: EditorToolbarNodeManifest): boolean {
         // Touch the tick so the template re-evaluates on selection updates.
         this.stateTick();
@@ -3518,7 +3560,13 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             // for why this one is not simply always on too.
             ...(this.preserveDocumentFormatting()
                 ? [
-                    Underline, DocumentImageNode, FootnoteReferenceNode,
+                    Underline, DocumentImageNode, FootnoteReferenceNode, PageFieldNode,
+                    // A pasted picture comes in as the file can hold it, or not at all.
+                    createPictureIntake({
+                        tallest: () => this.tallestPicture(),
+                        leftOut: (count) => this.picturesLeftOut.emit(count),
+                        request: (address) => this.storedPicture(address),
+                    }),
                     SectionBreakNode, CmsTextAlignExtension,
                     // A paragraph's own style, spacing and indent from the file, kept and written back.
                     CmsParagraphFormatExtension,

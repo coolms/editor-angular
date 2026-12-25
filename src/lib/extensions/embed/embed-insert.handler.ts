@@ -59,7 +59,7 @@ const KIND_PLACEHOLDERS: Record<EmbedKind, string> = {
                        [placeholder]="urlPlaceholder()"
                        [ngModel]="url()"
                        (ngModelChange)="url.set($event)"
-                       (keydown.enter)="confirm()" />
+                       (keydown.enter)="$event.preventDefault(); confirm()" />
                 <p class="cms-hint" style="margin:4px 0 12px">
                     The link is validated server-side against an allow-list; an
                     unsupported host renders nothing.
@@ -83,7 +83,7 @@ const KIND_PLACEHOLDERS: Record<EmbedKind, string> = {
                        placeholder="Accessible label for the embed"
                        [ngModel]="title()"
                        (ngModelChange)="title.set($event)"
-                       (keydown.enter)="confirm()" />
+                       (keydown.enter)="$event.preventDefault(); confirm()" />
             </div>
             <div class="cms-dialog-footer">
                 <button type="button" class="cms-btn cms-btn-sm" (click)="cancel()">Cancel</button>

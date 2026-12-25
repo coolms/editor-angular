@@ -27,6 +27,7 @@ describe('flowBlocksFromDoc', () => {
             paragraph: { group: 'block', content: 'inline*', attrs: { ...FORMAT } },
             heading: { group: 'block', content: 'inline*', attrs: { level: { default: 1 }, ...FORMAT } },
             text: { group: 'inline' },
+            pageField: { group: 'inline', inline: true, atom: true, attrs: { shown: { default: '' } } },
             // Enough of a table to exercise the row-height seam. Named exactly
             // as the editor's nodes are, because the mapper dispatches on those
             // names and a spec that renamed them would prove nothing.
@@ -660,6 +661,18 @@ describe('flowBlocksFromDoc', () => {
         expect(blockAt(blocks, 0).style?.keepWithNext).toBe(true);
         // And an ordinary paragraph does NOT: a page may break under it.
         expect(blockAt(blocks, 1).style?.keepWithNext).toBeUndefined();
+    });
+
+    it('lays a page number out by its digits, all at the one position it has', () => {
+        const number = (shown: string): ProseMirrorNode => schema.node('pageField', { shown }, [], [schema.mark('bold')]);
+        const doc = schema.node('doc', null, [
+            schema.node('paragraph', null, [schema.text('Page '), number('12'), schema.text(' of '), number(''), schema.text('x')]),
+        ]);
+
+        const { spans } = blockAt(flowBlocksFromDoc(doc, options([BODY])), 0);
+        expect(spans.map((span) => [span.text, span.at, span.bold])).toEqual([
+            ['Page ', 1, undefined], ['1', 6, true], ['2', 6, true], [' of ', 7, undefined], ['x', 12, undefined],
+        ]);
     });
 
     it('keeps the ProseMirror positions the engine reports breaks in', () => {

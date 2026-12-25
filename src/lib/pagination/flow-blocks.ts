@@ -6,6 +6,7 @@ import { flowFloatOf, readTableFloat, type FloatPage, type TableFloat } from '..
 import { tableWidthPx } from '../extensions/table/table-float-plugin';
 
 import { PAGE_BREAK_NODE_NAME } from '../extensions/page-break/page-break-node';
+import { PAGE_FIELD_NODE_NAME } from '../extensions/page-field/page-field-node';
 import { effectiveTabStops, parseTabTokens, type TabToken } from './tab-stops';
 import { documentIndents, documentSpacings, endStatesItsSpace } from '../extensions/paragraph-format/document-format';
 import { outerListsOf } from '../extensions/paragraph-format/outer-lists';
@@ -450,20 +451,23 @@ function readBlock(
     const spans: TextSpan[] = [];
 
     node.forEach((child, childOffset) => {
-        if (!child.isText || undefined === child.text) {
-            // A non-text inline node still occupies positions, which is
-            // exactly what keeps the NEXT span's handle correct.
-            return;
-        }
+        // A page number is as wide as its digits and has ONE position, so each digit is a span at that position.
+        // Any other non-text inline node adds no text and still occupies its position, which is exactly what keeps the
+        // NEXT span's handle correct.
+        const texts = PAGE_FIELD_NODE_NAME === child.type.name
+            ? [...String(child.attrs['shown'])]
+            : undefined === child.text ? [] : [child.text];
 
-        spans.push({
-            text: child.text,
-            // Said only when on: a run that is not marked takes its block's weight, a heading's or its style's.
-            ...(child.marks.some((mark) => BOLD_MARKS.has(mark.type.name)) ? { bold: true } : {}),
-            ...(child.marks.some((mark) => ITALIC_MARKS.has(mark.type.name)) ? { italic: true } : {}),
-            at: contentStart + childOffset,
-            ...runStyle(child, faceIsLoaded),
-        });
+        for (const text of texts) {
+            spans.push({
+                text,
+                // Said only when on: a run that is not marked takes its block's weight, a heading's or its style's.
+                ...(child.marks.some((mark) => BOLD_MARKS.has(mark.type.name)) ? { bold: true } : {}),
+                ...(child.marks.some((mark) => ITALIC_MARKS.has(mark.type.name)) ? { italic: true } : {}),
+                at: contentStart + childOffset,
+                ...runStyle(child, faceIsLoaded),
+            });
+        }
     });
 
     const style: BlockStyle & { lineSpacing?: { twips: number; rule: 'auto' | 'exact' | 'atLeast' } } = {

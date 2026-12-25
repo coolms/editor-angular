@@ -76,7 +76,7 @@ export const SectionBreakNode = Node.create({
             dom.setAttribute('contenteditable', 'false');
             dom.setAttribute(
                 'title',
-                'Section break — the page setup, headers and footers can change here',
+                'Section break: the page setup, headers and footers can change here',
             );
 
             const label = document.createElement('span');

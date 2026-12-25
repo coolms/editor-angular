@@ -29,6 +29,7 @@ import { DocumentImageNode } from './extensions/image/document-image-node';
 import { FootnoteReferenceNode } from './extensions/footnote/footnote-reference-node';
 import { PageBreakNode } from './extensions/page-break/page-break-node';
 import { SectionBreakNode } from './extensions/page-break/section-break-node';
+import { PageFieldNode } from './extensions/page-field/page-field-node';
 import { SubscriptMark, SuperscriptMark } from './extensions/script-marks';
 import { CoolmsTextStyle } from './text-style-mark';
 import { CoolmsEditorComponent } from './editor.component';
@@ -88,7 +89,7 @@ describe('the document vocabulary through the editor schema', () => {
         // The document vocabulary.
         createCoolmsCodeBlock(), CalloutNode, MathNode,
         // The ones the `preserveDocumentFormatting` switch adds.
-        DocumentImageNode, FootnoteReferenceNode, CmsTextAlignExtension,
+        DocumentImageNode, FootnoteReferenceNode, PageFieldNode, CmsTextAlignExtension,
     ];
 
     const roundTrip = (html: string): string => {
@@ -151,6 +152,51 @@ describe('the document vocabulary through the editor schema', () => {
     it('keeps a bare superscript and a subscript', () => {
         expect(roundTrip('<p>12 m<sup>2</sup></p>')).toContain('<sup>2</sup>');
         expect(roundTrip('<p>H<sub>2</sub>O</p>')).toContain('<sub>2</sub>');
+    });
+
+    it('keeps a page number a page number, how it is written, and the format around it', () => {
+        for (const html of [
+            '<p>Page <span data-page-field="PAGE">7</span> of <span data-page-field="NUMPAGES">30</span>.</p>',
+            '<p><strong><span data-page-field="PAGE" data-page-switches="\\* roman">vii</span></strong></p>',
+            '<h2><em><u><span data-page-field="SECTIONPAGES">3</span></u></em></h2>',
+            '<p>No number yet: <span data-page-field="PAGE"></span></p>',
+        ]) {
+            expect(roundTrip(html)).toBe(html);
+        }
+        expect(roundTrip('<p><span style="font-size: 9pt"><span data-page-field="page">7</span></span></p>'))
+            .toBe('<p><span style="font-size: 9pt;"><span data-page-field="PAGE">7</span></span></p>');
+        // A format on the span itself, as another program may paste it: the number is what counts.
+        expect(roundTrip('<p><span data-page-field="PAGE" style="font-size: 9pt">7</span></p>'))
+            .toBe('<p><span data-page-field="PAGE">7</span></p>');
+    });
+
+    it('takes any other field for the text it shows', () => {
+        expect(roundTrip('<p>On <span data-page-field="DATE">1 May</span></p>')).toBe('<p>On 1 May</p>');
+        expect(roundTrip('<p><span data-page-field="">7</span></p>')).toBe('<p>7</p>');
+    });
+
+    it('edits around a page number, which is one piece', () => {
+        const editor = new Editor({
+            element, extensions: documentExtensions, content: '<p>Page <span data-page-field="PAGE">12</span></p>',
+        });
+        const number = '<span data-page-field="PAGE">12</span>';
+        editor.commands.insertContentAt(1, 'The ');
+        editor.chain().selectAll().toggleBold().run();
+        expect(editor.getHTML()).toBe(`<p><strong>The Page ${number}</strong></p>`);
+        expect(editor.getText()).toBe('The Page 12');
+        // In front of it, where a new paragraph begins with it.
+        editor.chain().setTextSelection(10).splitBlock().run();
+        expect(editor.getHTML()).toBe(`<p><strong>The Page </strong></p><p><strong>${number}</strong></p>`);
+        editor.commands.deleteRange({ from: 12, to: 13 });
+        expect(editor.getHTML(), 'one step takes all of it').toBe('<p><strong>The Page </strong></p><p></p>');
+        editor.destroy();
+    });
+
+    it('keeps a soft hyphen and a hyphen that never ends a line through an edit', () => {
+        const editor = new Editor({ element, extensions: documentExtensions, content: '<p>co\u00adop T\u2011shirt</p>' });
+        editor.commands.insertContentAt(4, 'x');
+        expect(editor.getHTML()).toBe('<p>co\u00adxop T\u2011shirt</p>');
+        editor.destroy();
     });
 
     it('keeps an inline code mark', () => {
@@ -487,6 +533,15 @@ describe('underline named by a profile', () => {
         await fixture.whenStable();
         expect(fixture.componentInstance.content()).toContain('data-kept-fragment="k1"');
         expect(fixture.componentInstance.content()).toContain('data-label="Chart: Sales"');
+    });
+
+    it('a page number is known to the document editor, and to no other', async () => {
+        for (const preserve of [true, false]) {
+            const { fixture, editor } = await mount(preserve);
+            editor.commands.setContent('<p>Page <span data-page-field="PAGE">7</span></p>');
+            expect(editor.getHTML()).toBe(preserve ? '<p>Page <span data-page-field="PAGE">7</span></p>' : '<p>Page 7</p>');
+            fixture.destroy();
+        }
     });
 
     const underlines = (editor: Editor): number =>
