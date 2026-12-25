@@ -1,12 +1,15 @@
 import { Editor } from '@tiptap/core';
+import Blockquote from '@tiptap/extension-blockquote';
 import Document from '@tiptap/extension-document';
 import Paragraph from '@tiptap/extension-paragraph';
 import Text from '@tiptap/extension-text';
 import TableRow from '@tiptap/extension-table-row';
 import { CellSelection } from '@tiptap/pm/tables';
 import { CmsTable } from './table-node';
+import { CmsTableRow } from './table-row';
 import { CmsTableCell, CmsTableHeader } from './table-cell';
 import { TestBed } from '@angular/core/testing';
+import { CmsKeptFormat } from '../kept-format/kept-format';
 import { CmsParagraphFormatExtension } from '../paragraph-format/paragraph-format-extension';
 import { TABLE_BUBBLE_MENU_DATA, TableBubbleMenuComponent } from './table-bubble-menu.component';
 import { readOwnLines, setCellBorders, setCellShading, sidesFor, writeOwnLines } from './cell-borders';
@@ -86,6 +89,142 @@ describe("a table cell's own borders and shading", () => {
             preset.value = 'all';
             preset.dispatchEvent(new Event('change'));
             expect(editor.getHTML()).toContain('<td data-cell-lines="top:4:000000:single right:4:000000:single bottom:4:000000:single left:4:000000:single">');
+        });
+
+        describe('a row or a column more', () => {
+            const LINES = 'top:4:auto:single bottom:4:auto:single';
+            const open = (rows: string): void => {
+                editor = new Editor({
+                    extensions: [Document, Paragraph, Blockquote, Text, CmsTable, CmsTableRow, CmsTableCell, CmsTableHeader, CmsParagraphFormatExtension, CmsKeptFormat],
+                    content: `<table><tbody>${rows}</tbody></table>`,
+                });
+            };
+            const caretIn = (words: string): Editor => {
+                let at = -1;
+                editor.state.doc.descendants((node, pos) => { if (node.text === words) at = pos; });
+                expect(at, words).toBeGreaterThan(0);
+                editor.commands.setTextSelection(at);
+
+                return editor;
+            };
+            const rows = (): HTMLTableRowElement[] => Array.from(new DOMParser().parseFromString(editor.getHTML(), 'text/html').querySelectorAll('tr'));
+            /** The table as a person would tell it: each cell's text, with its size where it is not one by one. */
+            const drawn = (): string[] => rows().map(row => Array.from(row.cells).map(cell =>
+                `${cell.tagName === 'TH' ? '#' : ''}${cell.textContent}${cell.colSpan > 1 ? ` w${cell.colSpan}` : ''}${cell.rowSpan > 1 ? ` h${cell.rowSpan}` : ''}`).join('|'));
+
+            const STYLED = '<tr data-height="30"><td><p>plain</p></td><td><p>also</p></td></tr>'
+                + `<tr data-height="42"><td class="text-end" data-lines="top:4:000000:single right:0 bottom:0 left:0" data-cell-lines="${LINES}" data-shading="FFEE00">`
+                + '<p data-style="First">x</p><p data-style="Last" data-spacing="before:60 after:60" data-mark="size:16 bold">last</p></td>'
+                + '<td data-shading="00AAFF"><p>blue</p></td></tr>';
+
+            it('takes the height of the row it is made from, and each cell the borders, fill, alignment and paragraph of the cell there', () => {
+                for (const [command, of, place] of [
+                    ['addRowAfter', 'last', 2], ['addRowBefore', 'last', 1],
+                ] as const) {
+                    open(STYLED);
+                    caretIn('last').commands[command]();
+                    expect(drawn(), command).toEqual(place === 2 ? ['plain|also', 'xlast|blue', '|'] : ['plain|also', '|', 'xlast|blue']);
+                    const made = rows()[place];
+                    expect(made.dataset['height'], `${command} at ${of}`).toBe('42');
+                    const [first, second] = Array.from(made.cells);
+                    expect([first.className, first.dataset['cellLines'], first.dataset['shading']], command).toEqual(['text-end', LINES, 'FFEE00']);
+                    expect(second.dataset['shading'], command).toBe('00AAFF');
+                    expect(first.children.length, 'one empty paragraph').toBe(1);
+                    expect({ ...(first.firstElementChild as HTMLElement).dataset }, command).toEqual({ style: 'Last', spacing: 'before:60 after:60', mark: 'size:16 bold' });
+                    const shown = editor.view.dom.querySelectorAll('tr')[place].cells[0];
+                    expect(shown.style.backgroundColor, 'and is drawn so').toBe('rgb(255, 238, 0)');
+                    expect(shown.style.borderTopStyle).toBe('solid');
+                    editor.destroy();
+                }
+                open(STYLED);
+                caretIn('plain').commands.addRowAfter();
+                expect(rows()[1].dataset['height'], 'the row above, not the one below').toBe('30');
+                expect(rows()[1].cells[0].dataset['shading']).toBeUndefined();
+            });
+
+            it('takes the cells of the column beside it, and states no width', () => {
+                for (const [command, place] of [['addColumnAfter', 1], ['addColumnBefore', 0]] as const) {
+                    open(STYLED.replace('<td class="text-end"', '<td colwidth="120" class="text-end"'));
+                    caretIn('last').commands[command]();
+                    const made = rows()[1].cells[place];
+                    expect([made.textContent, made.className, made.dataset['cellLines'], made.dataset['shading'], made.getAttribute('colwidth')], command)
+                        .toEqual(['', 'text-end', LINES, 'FFEE00', null]);
+                    expect((made.firstElementChild as HTMLElement).dataset['style']).toBe('Last');
+                    expect(rows()[1].cells[1 - place].getAttribute('colwidth'), 'the other keeps its own').toBe('120');
+                    expect(rows()[0].cells[place].dataset['shading'], 'each from its own row').toBeUndefined();
+                    editor.destroy();
+                }
+                open(STYLED);
+            });
+
+            it('has the merged cells of the row or column it is made from, and makes those that go on past it larger', () => {
+                const MERGED = '<tr><td colspan="2"><p>a</p></td><td rowspan="2"><p>b</p></td></tr><tr><td><p>c</p></td><td><p>d</p></td></tr>'
+                    + '<tr><td><p>e</p></td><td colspan="2"><p>f</p></td></tr>';
+                for (const [command, of, expected] of [
+                    ['addRowAfter', 'a', ['a w2|b h3', ' w2', 'c|d', 'e|f w2']],
+                    ['addRowBefore', 'a', [' w2|', 'a w2|b h2', 'c|d', 'e|f w2']],
+                    ['addRowAfter', 'c', ['a w2|b h2', 'c|d', '||', 'e|f w2']],
+                    ['addRowBefore', 'e', ['a w2|b h2', 'c|d', '| w2', 'e|f w2']],
+                    ['addRowAfter', 'e', ['a w2|b h2', 'c|d', 'e|f w2', '| w2']],
+                    ['addRowAfter', 'b', ['a w2|b h2', 'c|d', '||', 'e|f w2']],
+                    ['addColumnAfter', 'a', ['a w2||b h2', 'c|d|', 'e|f w3']],
+                    ['addColumnBefore', 'f', ['a w3|b h2', 'c||d', 'e||f w2']],
+                    ['addColumnAfter', 'c', ['a w3|b h2', 'c||d', 'e||f w2']],
+                    ['addColumnBefore', 'd', ['a w3|b h2', 'c||d', 'e||f w2']],
+                    ['addColumnAfter', 'd', ['a w2||b h2', 'c|d|', 'e|f w3']],
+                    ['addColumnAfter', 'b', ['a w2|b h2| h2', 'c|d', 'e|f w2|']],
+                    ['addColumnBefore', 'c', ['|a w2|b h2', '|c|d', '|e|f w2']],
+                ] as const) {
+                    open(MERGED);
+                    caretIn(of).commands[command]();
+                    expect(drawn(), `${command} at ${of}`).toEqual(expected);
+                    editor.destroy();
+                }
+                open(MERGED);
+            });
+
+            it('is plain beside headings, and repeats on every page only above a row that does', () => {
+                const HEAD = '<tr data-repeat-header><th data-shading="EEEEEE"><p>head</p></th><th><p>two</p></th></tr><tr><th><p>side</p></th><td><p>one</p></td></tr>';
+                const repeats = (): boolean[] => rows().map(row => row.hasAttribute('data-repeat-header'));
+                open(HEAD);
+                caretIn('head').commands.addRowAfter();
+                expect(drawn()).toEqual(['#head|#two', '|', '#side|one']);
+                expect(rows()[1].cells[0].dataset['shading'], 'with the look of the heading, as in Word').toBe('EEEEEE');
+                expect(repeats()).toEqual([true, false, false]);
+                caretIn('head').commands.addRowBefore();
+                expect(repeats(), 'the first rows, one after another').toEqual([true, true, false, false]);
+                editor.destroy();
+                open(HEAD);
+                caretIn('side').commands.addRowAfter();
+                expect(drawn(), 'a heading at the side goes on').toEqual(['#head|#two', '#side|one', '#|']);
+                caretIn('side').commands.addColumnAfter();
+                expect(drawn()).toEqual(['#head||#two', '#side||one', '#||']);
+            });
+
+            it('begins no table or quotation anew, and keeps what its file says of the one it is made from', () => {
+                const [A, B] = ['0a1b2c3d4e5f', 'ffffffffffff'];
+                open(`<tr data-keep="${A}"><td data-keep="${B}"><p>in</p><table><tbody><tr><td><p>nested</p></td></tr></tbody></table></td></tr>`);
+                caretIn('in').commands.addRowAfter();
+                caretIn('in').commands.addColumnAfter();
+                const outer = rows().filter(row => row.parentElement?.closest('td') === null);
+                expect(outer.map(row => row.dataset['keep'] ?? null)).toEqual([A, A]);
+                expect(outer.map(row => Array.from(row.cells).map(cell => cell.dataset['keep'] ?? null))).toEqual([[B, B], [B, B]]);
+                expect(outer[1].cells[0].innerHTML).toBe('<p></p>');
+                editor.destroy();
+                open('<tr><td><blockquote><p>said</p></blockquote></td></tr>');
+                caretIn('said').commands.addRowAfter();
+                expect(rows()[1].cells[0].innerHTML, 'after a quotation').toBe('<p></p>');
+            });
+
+            it('is what Tab in the last cell makes too, with the caret in it', () => {
+                open(STYLED);
+                caretIn('blue');
+                editor.view.dom.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true }));
+                expect(rows()).toHaveLength(3);
+                expect(rows()[2].cells[0].dataset['shading']).toBe('FFEE00');
+                editor.commands.insertContent('typed');
+                expect(drawn()[2]).toBe('typed|');
+            });
         });
 
         it("keeps the table's own borders as they came", () => {

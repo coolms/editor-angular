@@ -1,6 +1,7 @@
 import { tableFloatAttribute } from './table-float';
 import { tableFloatPlugin } from './table-float-plugin';
 import { tableFromFilePlugin } from './table-from-file';
+import { insertColumn, insertRow } from './table-more';
 import { Table } from '@tiptap/extension-table';
 
 /**
@@ -76,6 +77,17 @@ const numberAttribute = (key: string, attribute: string) => ({
 export const CmsTable = Table.extend({
     addProseMirrorPlugins() {
         return [...(this.parent?.() ?? []), tableFromFilePlugin(), tableFloatPlugin()];
+    },
+
+    /** Over the stock ones, so Tab in the last cell makes the same row as the menu does. */
+    addCommands() {
+        return {
+            ...this.parent?.(),
+            addRowBefore: () => ({ state, dispatch }) => insertRow(state, dispatch, 'before'),
+            addRowAfter: () => ({ state, dispatch }) => insertRow(state, dispatch, 'after'),
+            addColumnBefore: () => ({ state, dispatch }) => insertColumn(state, dispatch, 'before'),
+            addColumnAfter: () => ({ state, dispatch }) => insertColumn(state, dispatch, 'after'),
+        };
     },
 
     addAttributes() {
