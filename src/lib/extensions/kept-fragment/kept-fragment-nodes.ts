@@ -19,6 +19,9 @@ export const KEPT_ATTRIBUTE = 'data-kept-fragment';
 export const KEPT_BLOCK = 'keptFragment';
 export const KEPT_INLINE = 'keptFragmentInline';
 
+/** The kind of the kept mark of an endnote: drawn as the raised number it is, not as a chip. */
+export const KEPT_ENDNOTE = 'endnote';
+
 /** The event the chip's Remove raises, for the host to ask the person and then call `removeKeptFragment`. */
 export const KEPT_REMOVE_EVENT = 'cms-kept-remove';
 
@@ -63,24 +66,27 @@ function keptAttributes() {
     };
 }
 
-/** The chip: what it is, and Remove where the person may. Not editable inside. */
+/** The chip: what it is, and Remove where the person may (an endnote's while its number is selected). Not editable inside. */
 function chipView(inline: boolean) {
     return ({ node, editor }: { node: PmNode; editor: { isEditable: boolean } }) => {
+        const note = inline && KEPT_ENDNOTE === node.attrs['kind'];
         const dom = document.createElement(inline ? 'span' : 'div');
-        dom.className = inline ? 'cms-kept cms-kept--inline' : 'cms-kept';
+        dom.className = note ? 'cms-kept-note' : inline ? 'cms-kept cms-kept--inline' : 'cms-kept';
         dom.setAttribute('contenteditable', 'false');
         dom.setAttribute('data-kept-fragment', String(node.attrs['id']));
         const label = String(node.attrs['label'] || node.attrs['kind'] || 'Kept content');
         dom.setAttribute('title', `${label}: kept as it is, not editable here`);
 
-        const icon = document.createElement('i');
-        icon.className = 'bi bi-lock';
-        icon.setAttribute('aria-hidden', 'true');
-        dom.appendChild(icon);
-        const text = document.createElement('span');
-        text.className = 'cms-kept__label';
-        text.textContent = label;
-        dom.appendChild(text);
+        if (!note) {
+            const icon = document.createElement('i');
+            icon.className = 'bi bi-lock';
+            icon.setAttribute('aria-hidden', 'true');
+            dom.appendChild(icon);
+            const text = document.createElement('span');
+            text.className = 'cms-kept__label';
+            text.textContent = label;
+            dom.appendChild(text);
+        }
 
         if (node.attrs['removable'] === true && editor.isEditable) {
             const remove = document.createElement('button');

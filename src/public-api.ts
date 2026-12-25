@@ -9,6 +9,7 @@
 export { CoolmsEditorComponent } from './lib/editor.component';
 export type { PageGeometry, PageMargins } from './lib/editor.component';
 export { FOOTNOTE_ATTRIBUTE } from './lib/extensions/footnote/footnote-reference-node';
+export type { DocumentNoteNumbering, NoteKind, NoteMark, NoteNumbering, NoteNumberings } from './lib/extensions/footnote/note-numbers';
 export { provideCoolmsEditor } from './lib/providers/provide-coolms-editor';
 export { provideCoolmsEditorFormField } from './lib/extensions/form-field/provide-form-field';
 export { EditorActionRegistry } from './lib/registry/editor-action-registry';

@@ -25,6 +25,7 @@ import { CoolmsTextStyle, TextStyleAttributes } from './text-style-mark';
 import { InheritedRunValuesExtension, parseInherited, type InheritedRunValues } from './inherited-run-values';
 import { DocumentImageNode } from './extensions/image/document-image-node';
 import { FootnoteReferenceNode } from './extensions/footnote/footnote-reference-node';
+import { createNoteNumbers, noteMarksOf, noteNumbersKey, renumbered, type DocumentNoteNumbering, type NoteMark } from './extensions/footnote/note-numbers';
 import { SectionBreakNode } from './extensions/page-break/section-break-node';
 import { PageFieldNode } from './extensions/page-field/page-field-node';
 import { CmsParagraphFormatExtension } from './extensions/paragraph-format/paragraph-format-extension';
@@ -927,20 +928,6 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
         .cms-editor--paged .cms-editor__mount .ProseMirror {
             color: var(--cms-paper-text);
         }
-        /* A footnote marker shows the note's POSITION, not its id.
-         *
-         * The id is a KEY, and every reader prints the position -- measured in
- * An earlier fix, where LibreOffice pairing the two .docx parts by position was
-         * swapping note bodies outright. A counter is always right and costs no
-         * JavaScript: the browser recomputes it on every edit, including one
-         * made in a table cell or three pages away.
-         *
-         * The id stays in the markup as the element's text, because that is
-         * what the writer emits and a round trip should not change shape --
-         * so it is zeroed here and the number comes from the counter. The
-         * pseudo-element states an ABSOLUTE size for exactly that reason: an
-         * em of a zeroed font size is zero.
-         * NO BACKTICKS IN HERE: this is a JS template literal. */
         /* What a paragraph, heading or character-styled run inherits, as the
            server resolved it; a run's own inline style on the element wins. */
         .cms-editor__mount .ProseMirror [data-inherited] {
@@ -955,14 +942,39 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
             font-weight: var(--cms-inherited-font-weight, 400);
             font-style: var(--cms-inherited-font-style, normal);
         }
-        .cms-editor__mount .ProseMirror { counter-reset: cms-footnote; }
-        .cms-editor__mount .ProseMirror sup[data-footnote] {
-            counter-increment: cms-footnote;
-            font-size: 0;
+        /* A note's mark shows the number the file gives it (note-numbers.ts), never the id in the markup. Its size and
+           its rise are those the layout and the drawn page have; a page's stylesheet often moves every sup up by itself,
+           which would raise it twice. NO BACKTICKS IN HERE: this is a JS template literal. */
+        .cms-editor__mount .ProseMirror :is(sup[data-footnote], .cms-kept-note) {
+            position: relative;
+            top: 0;
+            font-size: .58em;
+            line-height: 0;
+            vertical-align: .681em;
         }
-        .cms-editor__mount .ProseMirror sup[data-footnote]::before {
-            content: counter(cms-footnote);
-            font-size: .7rem;
+        .cms-editor__mount .ProseMirror :is(sup[data-footnote], .cms-kept-note)::before {
+            content: attr(data-note-number);
+        }
+        .cms-editor__mount .ProseMirror :is(sup[data-footnote], .cms-kept-note).ProseMirror-selectednode {
+            outline: 2px solid var(--cms-accent);
+            outline-offset: 1px;
+        }
+        /* An endnote's Remove stands over its number while that is selected, and takes no room in the line. */
+        .cms-editor__mount .ProseMirror .cms-kept-note .cms-kept__remove { display: none; }
+        .cms-editor__mount .ProseMirror .cms-kept-note.ProseMirror-selectednode .cms-kept__remove {
+            display: block;
+            position: absolute;
+            z-index: 1;
+            bottom: calc(100% + 1rem);
+            left: 50%;
+            transform: translateX(-50%);
+            min-width: 2rem;
+            min-height: 2rem;
+            border: 1px solid var(--cms-border);
+            border-radius: var(--cms-radius);
+            background: var(--cms-surface);
+            color: var(--cms-text);
+            font-size: 1rem;
         }
         /* A page number is one piece. Where the file has no number for it yet, it is still seen. */
         .cms-editor__mount .ProseMirror span[data-page-field]:empty::before { content: '#'; }
@@ -2032,6 +2044,17 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             });
         });
 
+        // The numbers of notes follow the input on the mounted editor; a wider number can move a line.
+        effect(() => {
+            const numbering = this.noteNumbering();
+            untracked(() => {
+                const editor = this.tiptap;
+                if (undefined === editor || editor.isDestroyed || undefined === noteNumbersKey.getState(editor.state)) return;
+                editor.view.dispatch(renumbered(editor.state.tr, numbering));
+                this.schedulePaginate();
+            });
+        });
+
         // Re-mount whenever profile, manifest contributors, the host-supplied
         // mountKey, or the content's empty-vs-non-empty state change. We
         // deliberately don't track the content body itself so keystrokes
@@ -2499,7 +2522,9 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         // table is a spacer ROW, and it has to span the table's grid.
         // The page the floating tables are drawn on and laid out on: the same numbers for both.
         const floatPage = { widthPx, marginLeftPx: marginPx.left, marginRightPx: marginPx.right };
+        const numbers = new Map(noteMarksOf(editor.state).map(mark => [mark.pos, mark.number]));
         const items = atFullSize(surface, zoom, () => flowBlocksFromDoc(editor.state.doc, {
+                noteNumberAt: pos => numbers.get(pos),
                 contentWidthPx: widthPx - marginPx.left - marginPx.right,
                 floatPage,
                 ...this.measureBoxes(surface),
@@ -3244,6 +3269,15 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
      */
     readonly defaultTabStop = input<number | null>(null);
 
+    /**
+     * How the file numbers its footnotes and endnotes (`noteNumbering` of the read and of its sections), drawn at their
+     * marks. Null for a document that says nothing of it: footnotes then count 1, 2, 3 and endnotes i, ii, iii.
+     */
+    readonly noteNumbering = input<DocumentNoteNumbering | null>(null);
+
+    /** Every note's mark with the number it shows, at the start and at each change: for a list of the notes. */
+    readonly noteMarks = output<readonly NoteMark[]>();
+
     /** Each style's stops by id, and the default interval, as the layout asks for them. */
     private tabSource(): TabSource {
         const byStyle = new Map(this.paragraphStyles().map(style => [style.id, parseTabTokens(style.tabs)]));
@@ -3558,6 +3592,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             ...(this.preserveDocumentFormatting()
                 ? [
                     Underline, DocumentImageNode, FootnoteReferenceNode, PageFieldNode,
+                    createNoteNumbers(() => untracked(() => this.noteNumbering()), marks => this.noteMarks.emit(marks)),
                     // A pasted picture comes in as the file can hold it, or not at all.
                     createPictureIntake({
                         tallest: () => this.tallestPicture(),
