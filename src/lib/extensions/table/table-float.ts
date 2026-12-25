@@ -1,3 +1,4 @@
+import type { EditorView } from '@tiptap/pm/view';
 import type { FlowFloatingTable, FlowTable } from '@coolms/document-engine';
 
 /** A floating table's placement from a Word file (`w:tblpPr`), as the server writes it: for drawing alone, never saved. */
@@ -181,6 +182,20 @@ export function floatStyle(float: TableFloat, widthPx: number, page: FloatPage, 
     }
     return [width, 'float: right', `margin-right: ${px(Math.max(0, columnPx - drawn.leftPx - widthPx))}`,
         `margin-left: ${px(float.gap.left / TWIPS_PER_PX)}`, down, below].join('; ');
+}
+
+/**
+ * How high the browser drew the block at a position. A floating table is measured by the table and not by the box around
+ * it: that can have the height the layout before counted (floatStyle), and measured by it a table that has grown or
+ * shrunk since would keep that height for good.
+ */
+export function drawnHeightPx(view: Pick<EditorView, 'nodeDOM'>, pos: number): number | null {
+    const node = view.nodeDOM(pos);
+    if (!(node instanceof HTMLElement)) return null;
+
+    const table = node.hasAttribute('data-floating') ? node.querySelector(':scope > table') : null;
+
+    return (table ?? node).getBoundingClientRect().height;
 }
 
 /**

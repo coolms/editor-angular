@@ -5,6 +5,8 @@ import type { Editor } from '@tiptap/core';
 import { CoolmsEditorComponent } from '../../editor.component';
 import { EDITOR_MANIFEST_PROVIDER, type EditorToolbarNodeManifest } from '../../editor.types';
 import { provideCoolmsEditor } from '../../providers/provide-coolms-editor';
+import { drawnHeightPx } from './table-float';
+import { tableFloatPageKey } from './table-float-plugin';
 import { cellLinesStyle } from './table-lines';
 import { readSpacing, spacingLook } from '../paragraph-format/paragraph-spacing';
 import { lineBoxKey } from '../../pagination/pagination-extension';
@@ -56,12 +58,13 @@ describe("a table from a file: its cells' lines, margins and spacing", () => {
         });
         afterEach(() => fixture.nativeElement.remove());
 
-        async function mountWith(doc: string, preserve = false): Promise<HTMLElement[]> {
+        async function mountWith(doc: string, preserve = false, readOnly = false): Promise<HTMLElement[]> {
             fixture?.nativeElement.remove();
             fixture = TestBed.createComponent(CoolmsEditorComponent);
             document.body.appendChild(fixture.nativeElement as HTMLElement);
             fixture.componentRef.setInput('profile', 'document');
             fixture.componentRef.setInput('preserveDocumentFormatting', preserve);
+            fixture.componentRef.setInput('readOnly', readOnly);
             fixture.componentInstance.content.set(doc);
             fixture.detectChanges();
             await settle();
@@ -162,6 +165,33 @@ describe("a table from a file: its cells' lines, margins and spacing", () => {
             // As the float plugin marks it once the page is laid out: on the table view's wrapper, or on the table.
             (table.closest('.tableWrapper') ?? table).setAttribute('data-floating', '');
             expect([getComputedStyle(table).marginTop, getComputedStyle(table).marginBottom]).toEqual(['0px', '0px']);
+        });
+
+        it('counts a floating table as high as it is now, not as high as the box the layout before gave it', async () => {
+            const [cell] = await mountWith('<table data-float="h:margin xspec:right v:text y:0"><tbody><tr><td><p>x</p></td></tr></tbody></table><p>After</p>');
+            const editor = (fixture.componentInstance as unknown as { tiptap: Editor }).tiptap;
+            const table = cell.closest('table') as HTMLElement;
+            const counted = (): number => drawnHeightPx(editor.view, 0) ?? 0;
+            const heightPx = table.getBoundingClientRect().height;
+            // As the layout says it where another table shares its room.
+            editor.view.dispatch(editor.state.tr.setMeta(tableFloatPageKey, {
+                widthPx: 794, marginLeftPx: 48, marginRightPx: 48, boxes: { 0: { belowPx: -6, fromParagraph: false, heightPx } },
+            }));
+            expect(Number.parseFloat((table.parentElement as HTMLElement).style.height), 'the subject: its box has a height').toBeCloseTo(heightPx, 1);
+            expect(counted()).toBeCloseTo(heightPx, 1);
+
+            editor.chain().setTextSelection(4).addRowAfter().run();
+            expect(table.getBoundingClientRect().height, 'it has grown').toBeGreaterThan(heightPx + 10);
+            expect(counted()).toBeCloseTo(table.getBoundingClientRect().height, 1);
+            editor.chain().setTextSelection(4).deleteRow().run();
+            expect(counted(), 'and is as high as before without the row').toBeCloseTo(heightPx, 1);
+        });
+
+        it('draws a table in a box of its own also where the document is only read: there too its box can be lower than it is', async () => {
+            for (const readOnly of [false, true]) {
+                const [cell] = await mountWith(DOC, false, readOnly);
+                expect(cell.closest('table')?.parentElement?.className, String(readOnly)).toBe('tableWrapper');
+            }
         });
 
         it('draws a table from a file with no space of its own, as Word does and as the layout counts it', async () => {

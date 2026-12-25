@@ -50,9 +50,9 @@ import { defaultTabPx, parseTabTokens } from './pagination/tab-stops';
 import { tabWidthKey, tabWidthsFrom } from './pagination/tab-widths';
 import { tableFloatPageKey } from './extensions/table/table-float-plugin';
 import {
-    floatDrawing, floatPushPx, pageAnchoredDownPx, sharedRoom, textAnchoredDownPx, type FloatOnPage, type FloatPage,
+    drawnHeightPx, floatDrawing, floatPushPx, pageAnchoredDownPx, sharedRoom, textAnchoredDownPx, type FloatOnPage, type FloatPage,
 } from './extensions/table/table-float';
-import { floatTableAt, flowBlocksFromDoc, fontFamiliesIn, pageOpensAt, rowPositionOf, type BlockBox, type TabSource } from './pagination/flow-blocks';
+import { floatTableAt, floatsOfPages, flowBlocksFromDoc, fontFamiliesIn, pageOpensAt, rowPositionOf, type BlockBox, type TabSource } from './pagination/flow-blocks';
 import { atFullSize } from './pagination/measure-at-full-size';
 import {
     createPagination, gapHeightHost, lineBoxesFrom, lineBoxKey, pageContentTop, paginationKey,
@@ -2511,12 +2511,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                 // Read at full size (atFullSize, above): the visual box
                 // getBoundingClientRect() reports is then the real one, and agrees
                 // with `pagePx`, which comes from an unzoomed probe.
-                measureHeightAt: (pos: number): number | null => {
-                    const node = editor.view.nodeDOM(pos);
-                    if (!(node instanceof HTMLElement)) return null;
-
-                    return node.getBoundingClientRect().height;
-                },
+                measureHeightAt: (pos: number): number | null => drawnHeightPx(editor.view, pos),
                 // Computed lengths are read before any zoom applies (measured at
                 // zoom 0.982: a paragraph's margin-bottom read 10.9969px, .75em of
                 // the unzoomed 14.6625px body size), so they need nothing either.
@@ -2587,6 +2582,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         // the DOM version did, over the engine's coordinates instead of the
         // browser's.
         const gaps: PageGap[] = [];
+        const floatsByPage = floatsOfPages(items, pagination.pages);
         for (const start of pagination.pageStarts) {
             if (null === start.at) continue;
 
@@ -2614,7 +2610,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             const table = undefined === start.rowIndex ? undefined : items[start.blockIndex];
             const at = undefined === start.rowIndex
                 ? pageOpensAt(editor.state.doc, start.at, start.insideBlock ? undefined : items[start.blockIndex],
-                    pagination.pages[start.page])
+                    floatsByPage[start.page])
                 : rowPositionOf(editor.state.doc, start.blockIndex, start.rowIndex);
             // The row is gone for a frame after an edit removed it; there is
             // nothing to hang this page's gap on until the next measurement.

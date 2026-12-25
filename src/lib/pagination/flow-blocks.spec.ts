@@ -1,7 +1,7 @@
 import { Schema, type Node as ProseMirrorNode } from '@tiptap/pm/model';
-import { isFlowTable, type FlowBlock, type FlowItem, type Page } from '@coolms/document-engine';
+import { isFlowTable, type FlowBlock, type FlowFloatingTable, type FlowItem, type Page } from '@coolms/document-engine';
 
-import { flowBlocksFromDoc, fontFamiliesIn, pageOpensAt, rowPositionOf, type BlockBox, type FlowOptions }
+import { floatsOfPages, flowBlocksFromDoc, fontFamiliesIn, pageOpensAt, rowPositionOf, type BlockBox, type FlowOptions }
     from './flow-blocks';
 import { defaultTabPx, effectiveTabStops, parseTabTokens } from './tab-stops';
 
@@ -506,12 +506,9 @@ describe('flowBlocksFromDoc', () => {
                 const doc = schema.node('doc', null, nodes);
                 return { doc, items: flowBlocksFromDoc(doc, { ...options(), floatPage: PAGE, measureHeightAt: (at) => 100 + at }) };
             };
-            /** The page as laid out with the floats of these items on it. */
-            const pageWith = (...anchors: FlowItem[]): Pick<Page, 'floats'> => ({
-                floats: anchors.flatMap((item) => (item as FlowBlock).floats ?? [])
-                    .map(({ widthPx, heightPx }) => ({ widthPx, heightPx })),
-            }) as unknown as Pick<Page, 'floats'>;
-            const starts = (doc: ProseMirrorNode, item: FlowItem, page?: Pick<Page, 'floats'>): string => {
+            /** The floating tables of these items, as a page has them. */
+            const pageWith = (...anchors: FlowItem[]): readonly FlowFloatingTable[] => anchors.flatMap((item) => (item as FlowBlock).floats ?? []);
+            const starts = (doc: ProseMirrorNode, item: FlowItem, page?: readonly FlowFloatingTable[]): string => {
                 const at = pageOpensAt(doc, item.at!, item, page);
                 return at === item.at ? 'the text' : `the table ${doc.nodeAt(at)?.textContent}`;
             };
@@ -526,6 +523,17 @@ describe('flowBlocksFromDoc', () => {
                 expect(starts(doc, items[1]!, pageWith())).toBe('the text');
                 expect(starts(doc, items[1]!)).toBe('the text');
                 expect(starts(doc, items[2]!, pageWith(items[1]!))).toBe('the text');
+            });
+
+            it('is told by the order of the tables, where two of one size stand on two pages', () => {
+                const doc = schema.node('doc', null, [table(PLACED, 'One'), paragraph('Anchor'), table(PLACED, 'Two'), paragraph('After')]);
+                const items = flowBlocksFromDoc(doc, { ...options(), floatPage: PAGE, measureHeightAt: () => 100 });
+                // The first table stayed on the page before, and its paragraph opens the page that has the second.
+                const laid = (...counts: number[]): readonly (readonly FlowFloatingTable[])[] => floatsOfPages(items,
+                    counts.map((count) => ({ floats: Array.from({ length: count }, () => ({ widthPx: 300, heightPx: 100 })) }) as unknown as Pick<Page, 'floats'>));
+                expect(starts(doc, items[0]!, laid(1, 1)[1])).toBe('the text');
+                expect(starts(doc, items[0]!, laid(0, 2)[1])).toBe('the table One');
+                expect(starts(doc, items[1]!, laid(1, 1)[1])).toBe('the table Two');
             });
 
             it('leaves a table that something stands behind where it is, and one after the paragraph', () => {
