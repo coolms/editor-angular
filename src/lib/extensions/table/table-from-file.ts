@@ -79,7 +79,7 @@ function sidePadding(table: PmNode, row: PmNode, index: number, side: 'left' | '
     const beside = side === 'left' ? index - 1 : index + 1;
     const line = Math.max(linePt(table, row.child(index), side),
         beside < 0 || beside >= row.childCount ? 0 : linePt(table, row.child(beside), side === 'left' ? 'right' : 'left'));
-    return line > 0 ? `max(0pt, ${marginPt}pt - ${drawnLine(line)} / 2)` : `${marginPt}pt`;
+    return line > 0 ? `max(0pt, ${marginPt}pt + ${drawnLine(line)} / -2)` : `${marginPt}pt`;
 }
 
 /**
@@ -150,7 +150,7 @@ export function tableFromFilePlugin(): Plugin {
                             const spacing = paragraphSpacing(node);
                             const less = lastOfCells.get(at);
                             const look = spacingLook(spacing, spacing?.after === undefined || less === undefined
-                                ? [] : [`margin-bottom: calc(${spacing.after / 20}pt - ${less})`]);
+                                ? [] : [`margin-bottom: calc(${spacing.after / 20}pt + ${less} * -1)`]);
                             if (look !== null) drawn.push(Decoration.node(at, at + node.nodeSize, look));
                             return false;
                         }

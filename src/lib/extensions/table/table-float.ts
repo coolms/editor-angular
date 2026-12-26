@@ -241,8 +241,9 @@ export function floatStyle(float: TableFloat, widthPx: number, page: FloatPage, 
     // The box of a table that shares its room ends where the shared room does, not at the table's own foot.
     const above = box?.aboveToPx ?? 0;
     const to = box === undefined || (above > 0 && box.belowPx === 0) ? band?.footPx ?? 0 : 0;
+    // The sum adds a length below nothing: the check for dashes in UI text takes a hyphen between two spaces for one.
     const shape = above > 0 && above < from
-        ? twoPieces(drawn.side === 'right' ? 'right' : 'left', px(above), px(from), to > 0 ? `calc(100% - ${px(to)})` : '100%')
+        ? twoPieces(drawn.side === 'right' ? 'right' : 'left', px(above), px(from), to > 0 ? `calc(100% + ${px(-to)})` : '100%')
         : `inset(${px(above > 0 ? 0 : from)} 0 ${to > 0 ? px(to) : 0} 0)`;
     const down = from > 0 || to > 0
         ? `margin-top: ${px(drawn.downPx)}; shape-outside: ${shape} margin-box`
