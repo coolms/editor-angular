@@ -324,6 +324,39 @@ describe('the document vocabulary through the editor schema', () => {
         expect(inline).toContain('after');
     });
 
+    it('keeps which floating tables a line break goes on below, and nothing the file format has not', () => {
+        for (const side of ['all', 'left', 'right']) {
+            expect(roundTrip(`<p>before<br data-clear="${side}">after</p>`)).toContain(`before<br data-clear="${side}">after`);
+        }
+        for (const plain of ['<br>', '<br data-clear="none">', '<br data-clear="both">', '<br data-clear="">']) {
+            expect(roundTrip(`<p>before${plain}after</p>`), plain).toContain('before<br>after');
+        }
+    });
+
+    it('keeps where a break goes on when it was not touched: in a cell, beside a new break, after an undo, and in a copy', () => {
+        expect(roundTrip('<table><tbody><tr><td><p>a<br data-clear="left">b</p></td></tr></tbody></table>')).toContain('a<br data-clear="left">b');
+
+        const editor = new Editor({
+            element: document.createElement('div'), extensions: [Document, Paragraph, Text, History, CmsHardBreak], content: '<p>a<br data-clear="all">b</p>',
+        });
+        const breaks = (): string[] => editor.getHTML().match(/<br[^>]*>/g) ?? [];
+        editor.chain().setTextSelection(3).setHardBreak().setTextSelection(2).setHardBreak().run();
+        expect(breaks()).toEqual(['<br>', '<br data-clear="all">', '<br>']);
+
+        editor.commands.undo();
+        expect(breaks()).toEqual(['<br data-clear="all">']);
+        editor.commands.deleteRange({ from: 2, to: 3 });
+        expect(breaks()).toEqual([]);
+        editor.commands.undo();
+        expect(breaks()).toEqual(['<br data-clear="all">']);
+
+        const { dom } = editor.view.serializeForClipboard(editor.state.doc.slice(1, 4));
+        editor.commands.setTextSelection(4);
+        editor.view.pasteHTML(dom.innerHTML);
+        expect(breaks()).toEqual(['<br data-clear="all">', '<br data-clear="all">']);
+        editor.destroy();
+    });
+
     it('keeps which section a break ends: at opening, after an undo, and in a copy', () => {
         const host = document.createElement('div');
         const editor = new Editor({

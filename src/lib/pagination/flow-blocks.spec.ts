@@ -29,6 +29,7 @@ describe('flowBlocksFromDoc', () => {
             text: { group: 'inline' },
             pageField: { group: 'inline', inline: true, atom: true, attrs: { shown: { default: '' } } },
             footnoteReference: { group: 'inline', inline: true, atom: true },
+            hardBreak: { group: 'inline', inline: true, attrs: { clear: { default: null } } },
             // Enough of a table to exercise the row-height seam. Named exactly
             // as the editor's nodes are, because the mapper dispatches on those
             // names and a spec that renamed them would prove nothing.
@@ -723,6 +724,18 @@ describe('flowBlocksFromDoc', () => {
         const { spans } = blockAt(flowBlocksFromDoc(doc, { ...options(), measureBoxAt: () => ({ ...BODY, fontSizePx: 20 }), noteNumberAt: pos => numbers[pos] }), 0);
         expect(spans.map(span => [span.text, span.at, undefined === span.fontSizePx ? undefined : Math.round(span.fontSizePx * 10) / 10])).toEqual([
             ['ab', 1, undefined], ['x', 3, 11.6], ['i', 3, 11.6], ['c', 4, undefined], ['*', 5, 23.2],
+        ]);
+    });
+
+    it('ends a line at a line break, and says which tables the next one goes below', () => {
+        const lineBreak = (clear: string | null = null): ProseMirrorNode => schema.node('hardBreak', { clear });
+        const doc = schema.node('doc', null, [
+            schema.node('paragraph', null, [lineBreak('all'), schema.text('ab'), lineBreak(), schema.text('c'), lineBreak('both')]),
+        ]);
+
+        const { spans } = blockAt(flowBlocksFromDoc(doc, options([BODY])), 0);
+        expect(spans.map((span) => [span.text, span.at, span.clear])).toEqual([
+            ['\n', 1, 'all'], ['ab', 2, undefined], ['\n', 4, undefined], ['c', 5, undefined], ['\n', 6, undefined],
         ]);
     });
 

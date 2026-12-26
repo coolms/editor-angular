@@ -8,6 +8,7 @@ import {
 import { tableWidthPx } from '../extensions/table/table-float-plugin';
 import { rulesAboveRows } from '../extensions/table/table-from-file';
 
+import { breakClearOf } from '../extensions/page-break/hard-break-node';
 import { PAGE_BREAK_NODE_NAME } from '../extensions/page-break/page-break-node';
 import { PAGE_FIELD_NODE_NAME } from '../extensions/page-field/page-field-node';
 import { effectiveTabStops, parseTabTokens, type TabToken } from './tab-stops';
@@ -61,6 +62,8 @@ const ITALIC_MARKS = new Set(['italic', 'em']);
  * Word's own heading styles carry.
  */
 const HEADING_NODE = 'heading';
+
+const HARD_BREAK_NODE = 'hardBreak';
 
 const TABLE_NODE = 'table';
 const TABLE_ROW_NODE = 'tableRow';
@@ -506,8 +509,14 @@ function readBlock(
 
     node.forEach((child, childOffset) => {
         // A page number and a note's mark are as wide as their digits and have ONE position, so each digit is a span at
-        // that position. Any other non-text inline node adds no text and still occupies its position, which is exactly what keeps the
-        // NEXT span's handle correct.
+        // that position. A line break ends its line, and may send the next one below the floating tables. Any other
+        // non-text inline node adds no text and still occupies its position, which keeps the NEXT span's handle correct.
+        if (HARD_BREAK_NODE === child.type.name) {
+            const clear = breakClearOf(child.attrs['clear']);
+            spans.push({ text: '\n', at: contentStart + childOffset, ...(null === clear ? {} : { clear }) });
+
+            return;
+        }
         const number = child.isText ? undefined : noteNumberAt?.(contentStart + childOffset);
         const texts = PAGE_FIELD_NODE_NAME === child.type.name
             ? [...String(child.attrs['shown'])]
