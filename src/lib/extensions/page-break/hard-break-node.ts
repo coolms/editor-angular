@@ -2,6 +2,16 @@ import HardBreak from '@tiptap/extension-hard-break';
 
 import { PAGE_BREAK_ATTRIBUTE } from './page-break-node';
 
+/** On a `<br>`: the text after it goes on below the floating tables of that side, `all` for both (`w:br/@w:clear`). */
+export const BREAK_CLEAR_ATTRIBUTE = 'data-clear';
+
+export type BreakClear = 'all' | 'left' | 'right';
+
+/** What a break says of the floating tables beside it; null for a plain one, and for anything the file format has not. */
+export function breakClearOf(value: unknown): BreakClear | null {
+    return 'all' === value || 'left' === value || 'right' === value ? value : null;
+}
+
 /**
  * Shift+Enter's `<br>`, plus the one thing a `.docx` can put in the same place:
  * a page break INSIDE a paragraph.
@@ -36,6 +46,16 @@ export const CmsHardBreak = HardBreak.extend({
                     // PRESENCE, and an empty value survives every serializer
                     // this content passes through on the way to storage.
                     (true === attrs['pageBreak'] ? { [PAGE_BREAK_ATTRIBUTE]: '' } : {}),
+            },
+            clear: {
+                default: null,
+                parseHTML: (element: HTMLElement): BreakClear | null =>
+                    breakClearOf(element.getAttribute(BREAK_CLEAR_ATTRIBUTE)),
+                renderHTML: (attrs: Record<string, unknown>): Record<string, string> => {
+                    const clear = breakClearOf(attrs['clear']);
+
+                    return null === clear ? {} : { [BREAK_CLEAR_ATTRIBUTE]: clear };
+                },
             },
         };
     },

@@ -56,10 +56,10 @@ import {
     type FloatPage, type LineOnPage, type TextBand,
 } from './extensions/table/table-float';
 import { floatTableAt, floatsOfPages, flowBlocksFromDoc, fontFamiliesIn, pageOpensAt, rowPositionOf, tablesBeside, type BlockBox, type TabSource } from './pagination/flow-blocks';
+import { alignPages } from './pagination/align-pages';
 import { atFullSize } from './pagination/measure-at-full-size';
 import {
-    createPagination, gapHeightHost, lineBoxesFrom, lineBoxKey, pageContentTop, paginationKey,
-    type PageGap,
+    createPagination, lineBoxesFrom, lineBoxKey, paginationKey, type PageGap,
 } from './pagination/pagination-extension';
 import { repeatedHeadersOf, type RepeatedHeader } from './pagination/repeated-headers';
 import { loadPaginationEngine, paginationEngine } from './pagination/engine';
@@ -769,6 +769,12 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
              * machine with its own Carlito or its own Calibri still gets ours.
              * NO BACKTICKS IN HERE: this is a JS template literal. */
             font-family: Carlito, Calibri, sans-serif;
+            /* A space at the end of a line hangs over the edge, as in Word and
+             * as the engine counts a line. The editor library asks for
+             * break-spaces, by which that space must fit too: a word that just
+             * fits went to the next line, and the page and the engine broke
+             * the paragraph apart. */
+            white-space: pre-wrap;
             font-size: var(--cms-doc-size, 11pt);
             line-height: var(--cms-doc-line, normal);
             /* A faux bold has different advance widths than the real bold
@@ -2461,7 +2467,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
      * more than the gap between two keystrokes the queue grows faster than it
      * drains: each entry re-lays-out a document that is longer than the one the
      * entry before it measured, and every one of them rebuilds every sheet and
-     * books an `alignGaps` frame of its own. The editor stops painting, which is
+     * books an `alignPages` frame of its own. The editor stops painting, which is
      * what "it seems like it overloads" describes.
      *
      * Only the LAST of those repaginations could have been right anyway -- the
@@ -2735,7 +2741,9 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
 
         this.pagePitchPx = pagePx + SHEET_GAP_PX;
         this.pageMarginTopPx = marginPx.top;
-        requestAnimationFrame(() => this.alignGaps(gaps));
+        requestAnimationFrame(() => {
+            if (!editor.isDestroyed) alignPages(editor.view, this.pagePitchPx, this.pageMarginTopPx);
+        });
 
         // Page one starts at the top of the document; the rest start where the
         // engine says they do. The counter and goToPage() read this, so both
@@ -3096,72 +3104,6 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         const still = pushes(corrected);
         if (Object.keys(still).length > 0) {
             console.debug('[coolms-editor] floating tables still pushed after one correction, left as drawn (position: px)', still);
-        }
-    }
-
-    /**
-     * Nudge each gap so the content after it starts exactly at its page's top
-     * margin.
-     *
-     * Processed in document order and re-measured as it goes: changing one gap
-     * moves everything below it, so reading all the positions up front would
-     * correct every later page against a layout that no longer exists.
-     *
-     * Gaps sharing a page are the cells of one table row and must all move by
-     * the SAME amount, or the row tears in half across the seam.
-     */
-    private alignGaps(gaps: readonly PageGap[]): void {
-        const mount = this.editorMountRef?.nativeElement;
-        const editor = this.tiptap;
-        if (!mount || !editor || 0 === gaps.length) return;
-
-        const surface = mount.querySelector<HTMLElement>('.ProseMirror');
-        if (!surface) return;
-
-        const corrected = gaps.map((gap) => ({ ...gap }));
-        let changed = false;
-
-        for (const page of [...new Set(corrected.map((gap) => gap.page))].sort((a, b) => a - b)) {
-            const elements = Array.from(surface.querySelectorAll<HTMLElement>('.cms-page-gap'))
-                .filter((element) => element.dataset['page'] === String(page));
-            if (0 === elements.length) continue;
-
- // MIXED UNITS were a defect, and they cancel at 100% zoom
-            // which is why this survived so long. `getBoundingClientRect()`
-            // reports the VISUAL box, so CSS `zoom` scales it, while
-            // `pagePitchPx` and `pageMarginTopPx` are engine numbers in unzoomed
-            // layout px. At 77% the measured offset read 77% of the real one,
-            // `delta` came out spuriously positive, the gap grew -- and the text
-            // on every page after the first slid down as the author zoomed out.
-            //
-            // Normalising the measurement is the correct end to fix: `delta` is
-            // written back into `style.height`, which is layout px, so it has to
-            // be in layout px too.
-            const zoom = Number.parseFloat(getComputedStyle(surface).zoom) || 1;
-            const surfaceTop = surface.getBoundingClientRect().top;
-            const actual  = (pageContentTop(elements[0]) - surfaceTop) / zoom;
-            const desired = page * this.pagePitchPx + this.pageMarginTopPx;
-            const delta   = desired - actual;
-
-            // Sub-pixel drift is not worth a second render.
-            if (Math.abs(delta) < 0.5) continue;
-
-            for (const gap of corrected) {
-                if (gap.page === page) gap.heightPx = Math.max(0, gap.heightPx + delta);
-            }
-            for (const element of elements) {
-                // Apply now, so the NEXT page is measured against this correction
-                // rather than against the layout it replaced.
-                const host = gapHeightHost(element);
-                host.style.height = Math.max(0, parseFloat(host.style.height) + delta) + 'px';
-            }
-            changed = true;
-        }
-
-        if (changed) {
-            editor.view.dispatch(
-                editor.state.tr.setMeta(paginationKey, corrected).setMeta('addToHistory', false),
-            );
         }
     }
 

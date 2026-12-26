@@ -11,6 +11,16 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **A line break that goes on below the floating tables does so, and stays in the file** (`w:br` with `w:clear`, a break
+  with `data-clear`): the text after it stood beside the tables, and a save made it a plain break.
+- **A line break inside a paragraph counts when pages are laid out**: the paragraph was counted one line short for each.
+- **A space at the end of a line of a page hangs over its edge**, as in Word. It had to fit as well, so a word that just
+  fits went to the next line.
+- **Pages with tables break in the same place at every zoom**: the rows were measured with the lines of the zoom the page
+  is shown at, so fitted to the width a table at the foot of a page could lose its last row to the next page, and a cell
+  could be counted with one line more or less than it shows.
+- **Every page starts at its top margin when a file opens**, not only once the zoom was changed: laid out twice before
+  the first frame, the pages after the first began too low, and the last table of a page could run over its end.
 - **A heading between two floating tables on one side of a page stands at the edge**, also where the first of them ends
   below the paragraph the second one hangs from. It ran beside the second table.
 - **A table in the text of a Word file stands beside a floating table**, at the other side of the page, as in Word. It

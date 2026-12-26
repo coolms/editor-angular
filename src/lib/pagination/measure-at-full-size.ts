@@ -8,16 +8,24 @@
  * file: 13 pages at 50% and 75%, 12 at every other zoom). With the zoom at 1 for
  * a synchronous measure (no frame is painted in between), every zoom measures
  * what 100% does, and the zoom it was shown at is put back after.
+ *
+ * The lines of a table are drawn in whole pixels of the screen, and what they take
+ * is given back by a width worked out from `--cms-page-zoom`: that is 1 for the
+ * measure too, or a row counts the line of one zoom and the return of another.
  */
+const ZOOMED = ['zoom', '--cms-page-zoom'] as const;
+
 export function atFullSize<T>(surface: HTMLElement, shownZoom: number, measure: () => T): T {
     if (1 === shownZoom) return measure();
 
-    const inline = surface.style.getPropertyValue('zoom');
-    surface.style.setProperty('zoom', '1');
+    const inline = ZOOMED.map((name) => surface.style.getPropertyValue(name));
+    for (const name of ZOOMED) surface.style.setProperty(name, '1');
     try {
         return measure();
     } finally {
-        if ('' === inline) surface.style.removeProperty('zoom');
-        else surface.style.setProperty('zoom', inline);
+        for (const [i, name] of ZOOMED.entries()) {
+            if ('' === inline[i]) surface.style.removeProperty(name);
+            else surface.style.setProperty(name, inline[i]);
+        }
     }
 }

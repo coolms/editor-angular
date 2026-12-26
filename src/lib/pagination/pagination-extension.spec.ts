@@ -1,5 +1,6 @@
+import { alignPages } from './align-pages';
 import {
-    gapHeightHost, lineBoxesFrom, pageContentTop, pageGapElement, repeatedHeaderElement, type PageGap,
+    createPagination, gapHeightHost, lineBoxesFrom, pageContentTop, pageGapElement, paginationKey, repeatedHeaderElement, type PageGap,
 } from './pagination-extension';
 import type { FlowItem, Page, PlacedLine, PlacedRow } from '@coolms/document-engine';
 import { loadPaginationEngine, resetPaginationEngine } from './engine';
@@ -28,6 +29,68 @@ import { lineDropKey, lineDropPlugin } from './line-drops';
  */
 beforeAll(async () => {
     await loadPaginationEngine();
+});
+
+describe('alignPages', () => {
+    const PITCH = 300;
+    const MARGIN = 40;
+    let editor: Editor;
+    let drawnAnew: number;
+    beforeEach(() => {
+        editor = new Editor({
+            extensions: [Document, Paragraph, Text, createPagination()], content: '<p>one</p><p>two</p><p>three</p><p>four</p>',
+            onTransaction: ({ transaction }) => { if (transaction.getMeta(paginationKey) !== undefined) drawnAnew += 1; },
+        });
+        editor.view.dom.style.cssText = 'font: 16px/20px sans-serif; width: 400px';
+        document.body.append(editor.view.dom);
+        drawnAnew = 0;
+    });
+    afterEach(() => { editor.view.dom.remove(); editor.destroy(); });
+
+    /** One layout pass: pages two to four begin at the paragraphs two to four, each pushed down so far. */
+    const lay = (...heights: number[]): void => {
+        const starts: number[] = [];
+        editor.state.doc.forEach((_node, offset) => starts.push(offset));
+        editor.view.dispatch(editor.state.tr.setMeta(paginationKey, heights.map((heightPx, i): PageGap => ({ pos: starts[i + 1], heightPx, page: i + 1 }))));
+    };
+    /** How far each page begins below the top margin it should begin at. */
+    const off = (): number[] => {
+        const zoom = Number.parseFloat(getComputedStyle(editor.view.dom).zoom) || 1;
+        const top = editor.view.dom.getBoundingClientRect().top;
+        return [...editor.view.dom.querySelectorAll('p')].slice(1)
+            .map((p, i) => (p.getBoundingClientRect().top - top) / zoom - (i + 1) * PITCH - MARGIN);
+    };
+    const expectRight = (when: string): void => off().forEach((by, i) => expect(Math.abs(by), `${when}, page ${i + 2}: ${by}`).toBeLessThan(0.6));
+
+    it('starts each page at its top margin, at every zoom, and rests then', () => {
+        for (const zoom of ['1', '1.673', '0.5']) {
+            editor.view.dom.style.setProperty('zoom', zoom);
+            lay(200, 250, 310);
+            expect(Math.max(...off().map(Math.abs)), `the subject at ${zoom}: they begin elsewhere`).toBeGreaterThan(20);
+            alignPages(editor.view, PITCH, MARGIN);
+            expectRight(zoom);
+            drawnAnew = 0;
+            alignPages(editor.view, PITCH, MARGIN);
+            expect(drawnAnew, `at ${zoom} nothing is drawn again`).toBe(0);
+        }
+    });
+
+    it('corrects what the last of two layout passes drew, as when a file opens and its fonts arrive before the next frame', () => {
+        const [first, second] = [[200, 250, 310], [230, 180, 330]];
+        lay(...second);
+        // The control: what the second pass drew needs these corrections, and written on the heights of the first they leave pages elsewhere.
+        const by = off().map((page, i, pages) => (pages[i - 1] ?? 0) - page);
+        lay(...first.map((height, i) => height + by[i]));
+        expect(Math.max(...off().map(Math.abs)), 'the subject: the two passes differ').toBeGreaterThan(20);
+
+        lay(...first);
+        lay(...second);
+        // Each pass has booked a frame: both run after the second one.
+        alignPages(editor.view, PITCH, MARGIN);
+        alignPages(editor.view, PITCH, MARGIN);
+        expectRight('after both frames');
+        expect((paginationKey.getState(editor.state) ?? []).map((gap) => gap.page), 'one gap for each page').toEqual([1, 2, 3]);
+    });
 });
 
 describe('pageContentTop', () => {
