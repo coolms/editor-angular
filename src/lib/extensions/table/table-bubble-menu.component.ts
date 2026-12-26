@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, InjectionToken, inject } from '@angular/core';
+import { CmsToolbarEntryDirective, CmsToolbarRowComponent } from '@coolms/core-angular';
 import type { Editor } from '@tiptap/core';
 import {
     TABLE_MENU_GROUPS,
@@ -22,7 +23,7 @@ export const TABLE_BUBBLE_MENU_DATA = new InjectionToken<TableBubbleMenuData>('T
  * The table tools, drawn by the editor as a row under its toolbar while the
  * caret is inside a table.
  *
- * `mousedown.preventDefault()` on the bar keeps focus + the ProseMirror
+ * The row keeps focus + the ProseMirror
  * selection in the editor when a button is pressed -- essential so commands that
  * act on a cell-selection (`mergeCells`) or the current column (`align*`) still
  * see it. Buttons are stateless action triggers (parity with the grid / table
@@ -31,35 +32,38 @@ export const TABLE_BUBBLE_MENU_DATA = new InjectionToken<TableBubbleMenuData>('T
 @Component({
     selector: 'app-table-bubble-menu',
     standalone: true,
+    imports: [CmsToolbarEntryDirective, CmsToolbarRowComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
     template: `
-        <div class="tbm" (mousedown)="$event.preventDefault()">
-            @for (group of groups; track group.key) {
-                <div class="tbm__group">
-                    @for (btn of group.buttons; track btn.command) {
-                        <button type="button" class="tbm__btn"
-                                [title]="btn.label" [attr.aria-label]="btn.label"
-                                (click)="run(btn)">
-                            <i [class]="'bi ' + btn.icon"></i>
-                        </button>
-                    }
-                </div>
+        <cms-toolbar-row class="tbm" label="Table" moreLabel="More table tools">
+            @for (tool of tools; track tool.btn.command) {
+                <ng-template [cmsToolbarEntry]="tool.group">
+                    <button type="button" class="tbm__btn"
+                            [title]="tool.btn.label" [attr.aria-label]="tool.btn.label"
+                            (click)="run(tool.btn)">
+                        <i [class]="'bi ' + tool.btn.icon"></i>
+                    </button>
+                </ng-template>
             }
             <!-- A Word document's cells: their borders (which sides, how wide, what colour) and their fill. Only where a
                  document is edited: page content keeps no borders of its own. -->
             @if (forDocument) {
-                <div class="tbm__group tbm__group--borders" data-test="table-borders">
-                    <select class="tbm__select" aria-label="Borders" data-test="table-borders-preset"
-                            (change)="applyBorders($any($event.target).value); $any($event.target).value = ''">
-                        <option value="" selected disabled>Borders</option>
-                        @for (preset of PRESETS; track preset.value) { <option [value]="preset.value">{{ preset.label }}</option> }
-                    </select>
-                    <select class="tbm__select" aria-label="Border width" data-test="table-borders-width"
-                            (change)="lineWidth = +$any($event.target).value">
-                        @for (w of WIDTHS; track w.eighths) { <option [value]="w.eighths" [selected]="w.eighths === lineWidth">{{ w.label }}</option> }
-                    </select>
-                    <input class="tbm__color" type="color" aria-label="Border colour" data-test="table-borders-colour"
-                           [value]="'#' + lineColour" (change)="lineColour = $any($event.target).value.slice(1).toUpperCase()" />
+                <ng-template cmsToolbarEntry="borders">
+                    <div class="tbm__together" data-test="table-borders">
+                        <select class="tbm__select" aria-label="Borders" data-test="table-borders-preset"
+                                (change)="applyBorders($any($event.target).value); $any($event.target).value = ''">
+                            <option value="" selected disabled>Borders</option>
+                            @for (preset of PRESETS; track preset.value) { <option [value]="preset.value">{{ preset.label }}</option> }
+                        </select>
+                        <select class="tbm__select" aria-label="Border width" data-test="table-borders-width"
+                                (change)="lineWidth = +$any($event.target).value">
+                            @for (w of WIDTHS; track w.eighths) { <option [value]="w.eighths" [selected]="w.eighths === lineWidth">{{ w.label }}</option> }
+                        </select>
+                        <input class="tbm__color" type="color" aria-label="Border colour" data-test="table-borders-colour"
+                               [value]="'#' + lineColour" (change)="lineColour = $any($event.target).value.slice(1).toUpperCase()" />
+                    </div>
+                </ng-template>
+                <ng-template cmsToolbarEntry="shading">
                     <label class="tbm__label" title="Cell shading">
                         <i class="bi bi-paint-bucket" aria-hidden="true"></i>
                         <input class="tbm__color" type="color" aria-label="Cell shading" data-test="table-shading"
@@ -67,13 +71,13 @@ export const TABLE_BUBBLE_MENU_DATA = new InjectionToken<TableBubbleMenuData>('T
                     </label>
                     <button type="button" class="tbm__btn" title="No shading" aria-label="No shading" data-test="table-shading-none"
                             (click)="applyShading(null)"><i class="bi bi-slash-circle" aria-hidden="true"></i></button>
-                </div>
+                </ng-template>
             }
             <!-- A height is a NUMBER, so it cannot be one of the icon buttons
                  above however the list is arranged. Its own group, at the end,
                  beside the row controls it belongs with. Empty means "as tall
                  as the tallest cell", which is what a row does unasked. -->
-            <div class="tbm__group tbm__group--height">
+            <ng-template cmsToolbarEntry="height">
                 <label class="tbm__label" [title]="HEIGHT_HINT">
                     Row
                     <input class="tbm__number"
@@ -84,6 +88,8 @@ export const TABLE_BUBBLE_MENU_DATA = new InjectionToken<TableBubbleMenuData>('T
                            (change)="applyRowHeight($any($event.target).value)" />
                     pt
                 </label>
+            </ng-template>
+            <ng-template cmsToolbarEntry="height">
                 <!-- A CHECKBOX, not one more icon button: it is a state the row
                      is in rather than an action, and the icon row above says
                      nothing about what is currently on. -->
@@ -94,26 +100,11 @@ export const TABLE_BUBBLE_MENU_DATA = new InjectionToken<TableBubbleMenuData>('T
                            (change)="applyRowRepeat($any($event.target).checked)" />
                     Repeat
                 </label>
-            </div>
-        </div>
+            </ng-template>
+        </cms-toolbar-row>
     `,
     styles: [`
-        .tbm {
-            display: flex;
-            align-items: center;
-            gap: 2px;
-            flex-wrap: wrap;
-            padding: 2px 4px;
-            user-select: none;
-        }
-        .tbm__group {
-            display: inline-flex;
-            gap: 1px;
-            padding: 0 3px;
-            border-right: 1px solid var(--cms-border);
-        }
-        .tbm__group:last-child { border-right: none; }
-        .tbm__group--borders { align-items: center; gap: 4px; }
+        .tbm__together { display: inline-flex; align-items: center; gap: 4px; }
         .tbm__select { height: 28px; font: inherit; font-size: .8125rem; border: 1px solid var(--cms-border); border-radius: var(--cms-radius, 6px); background: var(--cms-surface); color: var(--cms-text-body); }
         .tbm__color { width: 28px; height: 28px; padding: 0; border: 1px solid var(--cms-border); border-radius: var(--cms-radius, 6px); background: none; cursor: pointer; }
         .tbm__btn {
@@ -136,7 +127,6 @@ export const TABLE_BUBBLE_MENU_DATA = new InjectionToken<TableBubbleMenuData>('T
             border-color: color-mix(in srgb, var(--cms-accent) 50%, transparent);
             color: var(--cms-accent-text);
         }
-        .tbm__group--height { border-right: none; }
         .tbm__label {
             display: inline-flex;
             align-items: center;
@@ -160,7 +150,7 @@ export const TABLE_BUBBLE_MENU_DATA = new InjectionToken<TableBubbleMenuData>('T
 })
 export class TableBubbleMenuComponent {
     private readonly data = inject(TABLE_BUBBLE_MENU_DATA);
-    readonly groups = TABLE_MENU_GROUPS;
+    protected readonly tools = TABLE_MENU_GROUPS.flatMap(({ key, buttons }) => buttons.map((btn) => ({ group: key, btn })));
 
     /** Whether a document is edited here (its paragraph format is kept): only then do cells keep borders and fill. */
     protected readonly forDocument = this.data.editor.extensionManager.extensions.some(e => e.name === 'cmsParagraphFormat');
