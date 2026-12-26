@@ -194,6 +194,49 @@ describe("a table from a file: its cells' lines, margins and spacing", () => {
             expect([getComputedStyle(written).borderTopStyle, getComputedStyle(written).paddingTop]).toEqual(['dashed', '6px']);
         });
 
+        it('lets the space at the end of a line hang over the edge of a page, as Word and the layout do', async () => {
+            await mountWith('<p>Sliced butter 82,5%</p><p>End</p>');
+            fixture.componentRef.setInput('pageGeometry', { width: '210mm', height: '297mm' });
+            fixture.detectChanges();
+            await settle();
+            const editor = (fixture.componentInstance as unknown as { tiptap: Editor }).tiptap;
+            const page = editor.view.dom;
+            const at = (from: number, to: number): DOMRect => {
+                const [a, b] = [editor.view.domAtPos(from), editor.view.domAtPos(to)];
+                const range = document.createRange();
+                range.setStart(a.node, a.offset);
+                range.setEnd(b.node, b.offset);
+                return range.getBoundingClientRect();
+            };
+            // Room for the first two words and a pixel, less than the space after them needs.
+            const [words, space] = [at(1, 14).width, at(14, 15).width];
+            expect(space, 'the subject: a space is wider than what is left').toBeGreaterThan(1.5);
+            const narrow = document.createElement('style');
+            narrow.textContent = `.ProseMirror p { width: ${words + 1}px }`;
+            document.head.append(narrow);
+            try {
+                expect(at(8, 14).top, 'the second word beside the first').toBe(at(1, 7).top);
+                expect(at(15, 20).top, 'the third below them').toBeGreaterThan(at(1, 7).top);
+                page.style.whiteSpace = 'break-spaces';
+                expect(at(8, 14).top, 'the control: where that space must fit, the second word goes down').toBeGreaterThan(at(1, 7).top);
+                page.style.whiteSpace = '';
+
+                // Many spaces after the last word: one line as before, all of them kept, and the caret on that line.
+                const before = page.querySelectorAll('p')[1].getBoundingClientRect().height;
+                const end = editor.state.doc.content.size - 1;
+                editor.view.dispatch(editor.state.tr.insertText(' '.repeat(60), end));
+                expect(page.querySelectorAll('p')[1].getBoundingClientRect().height).toBe(before);
+                expect(editor.state.doc.lastChild!.textContent).toBe('End' + ' '.repeat(60));
+                const caret = editor.view.coordsAtPos(editor.state.doc.content.size - 1);
+                expect(caret.top - page.querySelectorAll('p')[1].getBoundingClientRect().top, 'the caret on the line').toBeLessThan(before);
+                // One space typed after a full line: the caret stands past the edge by that space and no more, inside the margin of a cell.
+                const edge = page.querySelector('p')!.getBoundingClientRect().right;
+                expect(editor.view.coordsAtPos(15, -1).left - edge, 'the caret after one space').toBeLessThanOrEqual(space + 0.5);
+            } finally {
+                narrow.remove();
+            }
+        });
+
         it('draws the table\'s own line on a cell that states none', async () => {
             const [cell] = await mountWith('<table data-border-eighths="8" data-border-color="FF0000"><tbody><tr><td><p>x</p></td></tr></tbody></table>');
             expect(top(cell)).toBe('solid rgb(255, 0, 0)');

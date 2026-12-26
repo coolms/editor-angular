@@ -769,6 +769,12 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
              * machine with its own Carlito or its own Calibri still gets ours.
              * NO BACKTICKS IN HERE: this is a JS template literal. */
             font-family: Carlito, Calibri, sans-serif;
+            /* A space at the end of a line hangs over the edge, as in Word and
+             * as the engine counts a line. The editor library asks for
+             * break-spaces, by which that space must fit too: a word that just
+             * fits went to the next line, and the page and the engine broke
+             * the paragraph apart. */
+            white-space: pre-wrap;
             font-size: var(--cms-doc-size, 11pt);
             line-height: var(--cms-doc-line, normal);
             /* A faux bold has different advance widths than the real bold

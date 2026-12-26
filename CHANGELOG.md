@@ -11,6 +11,8 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **A space at the end of a line of a page hangs over its edge**, as in Word. It had to fit as well, so a word that just
+  fits went to the next line.
 - **Pages with tables break in the same place at every zoom**: the rows were measured with the lines of the zoom the page
   is shown at, so fitted to the width a table at the foot of a page could lose its last row to the next page, and a cell
   could be counted with one line more or less than it shows.
