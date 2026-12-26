@@ -6,7 +6,7 @@ import type { DecorationSet } from '@tiptap/pm/view';
 import { tableFloatPageKey, tableFloatPlugin } from './table-float-plugin';
 import {
     floatDrawing, floatPushPx, floatStyle, flowFloatOf, pageAnchoredDownPx, readTableFloat, sharedRoom, textAnchoredDownPx,
-    type FloatOnPage, type FloatPage,
+    textBand, type FloatOnPage, type FloatPage, type TextBand,
 } from './table-float';
 
 /** A4 at 96 px to the inch with half-inch margins, as the dessert file: 794 px wide, 48 px margins. */
@@ -304,6 +304,66 @@ describe('sharedRoom', () => {
             expect(words.length, 'lines beside the table').toBeGreaterThanOrEqual(2);
             expect(Math.max(...words.map((line) => line.right)), 'no word under a table').toBeLessThanOrEqual(second.left);
         }
+        document.body.innerHTML = '';
+    });
+});
+
+/**
+ * dessert.docx, page 1, in pixels down from the text area: its heading is a line 26.4 high with letters of 22.8, as wide as both
+ * tables; the two floating tables begin at 23.6 and 27.9, a gap of 12.7 between them. Word keeps the heading over the tables.
+ */
+describe('textBand', () => {
+    const line = (topPx: number, heightPx = 20, lettersPx = heightPx) => ({ topPx, lettersEndPx: topPx + lettersPx, endPx: topPx + heightPx });
+    const HEADING = line(0, 26.4, 22.8);
+
+    it('starts below a line whose letters end over the table, and at the table for one that ends well over it', () => {
+        expect(textBand(23.6, 190, [HEADING, line(300)])?.topPx).toBeCloseTo(2.8 + 5, 6);
+        expect(textBand(27.9, 190, [HEADING])?.topPx, 'less than a pixel of the screen over it').toBe(5);
+        expect(textBand(60, 190, [HEADING])).toBeNull();
+    });
+
+    it('is the whole table for a line whose letters reach into it', () => {
+        expect(textBand(22, 190, [HEADING])).toBeNull();
+    });
+
+    it('ends a little over the foot where a line starts at it, and nowhere else', () => {
+        expect(textBand(60, 190, [line(190)])).toEqual({ topPx: 0, footPx: 5 });
+        expect(textBand(60, 190, [line(180), line(200)])).toBeNull();
+    });
+
+    it('keeps the heading over the tables, and the line after them at their foot, at every zoom', () => {
+        const left = readTableFloat('h:margin x:0 v:page y:0 gap:180,180,0,0')!;
+        const right = readTableFloat('h:margin x:5350 v:page y:0 gap:180,180,0,0')!;
+        // The second line of the text goes to the foot of the lower table, as the layout says it (a drop of 160).
+        const lines = [HEADING, line(186.4)];
+        const draw = (zoom: number, banded: boolean): { heading: DOMRect; next: DOMRect } => {
+            const table = (float: typeof left, widthPx: number, topPx: number): string => {
+                const band: TextBand | null = banded ? textBand(topPx, 186.4, lines) : null;
+                const style = floatStyle(float, widthPx, PAGE, topPx, undefined, band ?? undefined);
+                return `<div style="${style}; height: ${186.4 - topPx}px"></div>`;
+            };
+            // The right table leaves nothing beside it, so no line has any room but the gap.
+            document.body.innerHTML = `<div style="width: 698px; zoom: ${zoom}; font: 16px/26.4px monospace">
+                ${table(left, 320, 27.9)}${table(right, 341, 23.6)}
+                <p style="margin: 0"><span data-heading>${'HEADING '.repeat(7)}</span></p>
+                <p style="margin: 0"><span style="display: block; height: 160px"></span><span data-next>E F G</span></p></div>`;
+            const top = document.body.firstElementChild!.getBoundingClientRect().top;
+            const box = (name: string): DOMRect => {
+                const { left: x, top: y, width, height } = document.querySelector(`[data-${name}]`)!.getBoundingClientRect();
+                return new DOMRect(x / zoom, (y - top) / zoom, width / zoom, height / zoom);
+            };
+            return { heading: box('heading'), next: box('next') };
+        };
+
+        for (const zoom of [0.25, 0.33, 0.5, 1, 1.3]) {
+            const { heading, next } = draw(zoom, true);
+            expect(heading.top, `zoom ${zoom}: the heading in its own place`).toBeLessThan(8);
+            expect(heading.width, 'on one line, across both tables').toBeGreaterThan(400);
+            expect(heading.height).toBeLessThan(30);
+            expect(Math.abs(next.top - 186.4), `zoom ${zoom}: the next line at the foot`).toBeLessThan(9);
+        }
+        const without = draw(1, false).heading;
+        expect(without.top > 8 || without.height > 30, 'the subject: without it the heading leaves its place').toBe(true);
         document.body.innerHTML = '';
     });
 });

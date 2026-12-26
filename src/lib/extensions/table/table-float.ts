@@ -33,6 +33,47 @@ export interface FloatPage {
     readonly downPx?: Readonly<Record<number, number>>;
     /** What a table's box differs by from the table where another one shares its room, by its position (see sharedRoom). */
     readonly boxes?: Readonly<Record<number, FloatBox>>;
+    /** How much later than its top and earlier than its foot the text keeps clear of a table, by its position (see textBand). */
+    readonly bands?: Readonly<Record<number, TextBand>>;
+}
+
+/** The part of a floating table the text beside it is drawn clear of, less than the whole of it. */
+export interface TextBand {
+    /** From this far below the table's top, in pixels. */
+    readonly topPx: number;
+    /** To this far above its foot, the clear space below it included. */
+    readonly footPx: number;
+}
+
+/** A line of the text as the layout placed it, in pixels down its page. */
+export interface LineOnPage {
+    readonly topPx: number;
+    /** Where its letters end; the line may go on below them by its spacing. */
+    readonly lettersEndPx: number;
+    readonly endPx: number;
+}
+
+/**
+ * How far the text may be drawn into a floating table's height where the layout put a line clear of it: more than a
+ * pixel of the screen at the least zoom, 25%, where one is 4 pixels of the page. Far less than a line, so no line beside a table is freed.
+ */
+const BAND_SLACK_PX = 5;
+
+/**
+ * Where the text starts and stops keeping clear of a floating table, so that the browser draws each line where the
+ * layout put it. The browser goes by the whole box of a line and by whole pixels of the screen: a heading whose spacing
+ * reaches 2pt into a table, or a line that starts at a table's very foot, met the table after all and ran down the gap
+ * beside it, letter under letter.
+ */
+export function textBand(topPx: number, footPx: number, lines: readonly LineOnPage[]): TextBand | null {
+    const over = lines.filter((line) => line.topPx < topPx && line.lettersEndPx <= topPx && line.endPx > topPx - BAND_SLACK_PX);
+    const under = lines.some((line) => line.topPx >= footPx - 0.5 && line.topPx < footPx + BAND_SLACK_PX);
+    if (over.length === 0 && !under) return null;
+
+    return {
+        topPx: over.length === 0 ? 0 : Math.max(0, ...over.map((line) => line.endPx - topPx)) + BAND_SLACK_PX,
+        footPx: under ? BAND_SLACK_PX : 0,
+    };
 }
 
 /** What the box of a floating table, which other floats and the text keep clear of, differs by from the table itself. */
@@ -160,15 +201,18 @@ export function floatDrawing(float: TableFloat, widthPx: number, page: FloatPage
 }
 
 /** The style of a floating table's wrapper: a CSS float at its side and offset, with the clear space text keeps. */
-export function floatStyle(float: TableFloat, widthPx: number, page: FloatPage, placedDownPx?: number, box?: FloatBox): string {
+export function floatStyle(float: TableFloat, widthPx: number, page: FloatPage, placedDownPx?: number, box?: FloatBox, band?: TextBand): string {
     const drawn = floatDrawing(float, widthPx, page, placedDownPx);
     const columnPx = Math.max(0, page.widthPx - page.marginLeftPx - page.marginRightPx);
     const px = (n: number): string => `${Math.round(n * 100) / 100}px`;
     const below = `margin-bottom: ${px(float.gap.bottom / TWIPS_PER_PX + (box?.belowPx ?? 0))}`;
     // Pushed down by a margin, a float would keep the text out of the room above it too, so a heading over the table
     // wrapped into the gap beside it. The shape that text avoids starts at the table, as the engine wraps it.
-    const down = drawn.downPx > 0 && box?.fromParagraph !== true
-        ? `margin-top: ${px(drawn.downPx)}; shape-outside: inset(${px(drawn.downPx)} 0 0 0) margin-box`
+    const from = box?.fromParagraph === true ? 0 : Math.max(0, drawn.downPx) + (band?.topPx ?? 0);
+    // The box of a table that shares its room ends where the shared room does, not at the table's own foot.
+    const to = box === undefined ? band?.footPx ?? 0 : 0;
+    const down = from > 0 || to > 0
+        ? `margin-top: ${px(drawn.downPx)}; shape-outside: inset(${px(from)} 0 ${to > 0 ? px(to) : 0} 0) margin-box`
         : `margin-top: ${px(drawn.downPx)}`;
     // Zoomed, a browser rounds a table's lines to whole pixels of the screen and draws it higher than it is counted: by
     // that pixel a box that ends where another begins met it after all. So that box has the height that was counted,

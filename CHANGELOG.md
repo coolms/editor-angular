@@ -11,6 +11,10 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **Text no longer runs down the narrow gap between two floating tables of a Word file**, letter under letter: a line
+  gets one inch there or goes below the tables, as in Word. A heading over two tables stays over them at every zoom,
+  also where its line spacing reaches into them; the browser put it beside or below them.
+
 ## 2.0.0-alpha.9 (2026-12-26)
 
 - **Tabs and several spaces in a row stay in a document**, and a space at the end of a paragraph: opening one read each
