@@ -2,8 +2,11 @@ import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type {
     BlockStyle, BorderSide, BorderStyle, FlowBlock, FlowFloatingTable, FlowItem, FlowTable, FlowTableCell, FlowTableRow, Page, TabStop, TextSpan,
 } from '@coolms/document-engine';
-import { flowFloatOf, readTableFloat, type FloatPage, type TableFloat } from '../extensions/table/table-float';
+import {
+    flowFloatOf, readTableFloat, type FloatDrawing, type FloatPage, type FloatSide, type TableFloat,
+} from '../extensions/table/table-float';
 import { tableWidthPx } from '../extensions/table/table-float-plugin';
+import { rulesAboveRows } from '../extensions/table/table-from-file';
 
 import { PAGE_BREAK_NODE_NAME } from '../extensions/page-break/page-break-node';
 import { PAGE_FIELD_NODE_NAME } from '../extensions/page-field/page-field-node';
@@ -327,6 +330,40 @@ export function floatsOfPages(items: readonly FlowItem[], pages: readonly Pick<P
 
         return inOrder.slice(first, from);
     });
+}
+
+/**
+ * The tables in the text that the layout left beside a floating table, by their position in the document: some part of
+ * them stands at the height of one, clear space included. Every other one starts below the floating tables before it.
+ * With each the side its neighbours are drawn on: freed on both, a browser would put it up beside a floating table that
+ * the layout put it below.
+ *
+ * @param sideOf on which side of the page a floating table is drawn
+ */
+export function tablesBeside(
+    items: readonly FlowItem[],
+    pages: readonly Pick<Page, 'floats' | 'rows'>[],
+    sideOf: (float: FlowFloatingTable) => FloatDrawing['side'],
+): Record<number, FloatSide> {
+    const found: Record<number, FloatSide> = {};
+    const handed = floatsOfPages(items, pages);
+    pages.forEach((page, on) => {
+        for (const row of page.rows) {
+            const table = items[row.blockIndex];
+            if (undefined === table || !isFlowTableItem(table) || undefined === table.at) continue;
+            const at = table.at - 1;
+            page.floats.forEach(({ rows, exclusion }, index) => {
+                const float = handed[on]?.[index];
+                if (undefined === rows || undefined === float) return;
+                if (exclusion.yPx >= row.yPx + row.heightPx || exclusion.yPx + exclusion.heightPx <= row.yPx) return;
+                const drawn = sideOf(float);
+                const side = 'center' === drawn ? 'both' : drawn;
+                found[at] = undefined === found[at] || side === found[at] ? side : 'both';
+            });
+        }
+    });
+
+    return found;
 }
 
 /**
@@ -731,6 +768,10 @@ function readTable(node: ProseMirrorNode, offset: number, options: Reading): Flo
     // Grid column => the last row a cell merged down from above still covers there. A row below such a cell holds one
     // cell fewer, and its cells stand in the columns after the covered one (the engine draws the place-holder).
     const coveredUntil = new Map<number, number>();
+    const rules = rulesAboveRows(node);
+    // The room of a line between two rows: in a table from a file as wide as the file says, which the browser may draw
+    // wider (never thinner than a pixel). Where its lines differ, the thinnest: a row says what it needs over that.
+    const betweenRowsPx = rules.length === 0 ? options.cellBorderPx : Math.min(...rules) * PX_PER_POINT;
     let rowIndex = -1;
 
     node.forEach((rowNode, rowOffset) => {
@@ -798,7 +839,11 @@ function readTable(node: ProseMirrorNode, offset: number, options: Reading): Flo
         // and a row that does not fit moves whole to the next page, never into the gap between them.
         const stated = 'number' === typeof attrs.height && attrs.height > 0 ? attrs.height * PX_PER_POINT : 0;
         const drawn = options.measureHeightAt(offset + 1 + rowOffset) ?? 0;
-        const height = Math.max(stated, drawn) / PX_PER_POINT;
+        // In a table from a file the browser's row holds the line above it, over what the row states (rulesAboveRows). The
+        // engine keeps room for a line itself, so the one it adds comes off here, or every line would be counted twice.
+        const rule = rules[rowIndex];
+        const height = (rule === undefined ? Math.max(stated, drawn)
+            : Math.max(0, Math.max(stated === 0 ? 0 : stated + rule * PX_PER_POINT, drawn) - betweenRowsPx)) / PX_PER_POINT;
         rows.push({
             cells,
             //  Stated, not derived from the cells being `<th>`. The engine
@@ -831,13 +876,14 @@ function readTable(node: ProseMirrorNode, offset: number, options: Reading): Flo
         style: options.cellBorderStyle,
         colorHex: options.cellBorderColorHex,
     };
+    const across: BorderSide = { ...rule, widthPx: betweenRowsPx };
 
     return {
         rows,
         columnWidthsPx: shareOut(declared, columnCount(rows), options.contentWidthPx),
         cellPaddingPx: options.cellPaddingPx,
         ...(0 < options.cellBorderPx
-            ? { borders: { top: rule, bottom: rule, left: rule, right: rule, insideH: rule, insideV: rule } }
+            ? { borders: { top: across, bottom: across, left: rule, right: rule, insideH: across, insideV: rule } }
             : {}),
         at: offset + 1,
     };

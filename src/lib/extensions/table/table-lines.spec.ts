@@ -109,6 +109,84 @@ describe("a table from a file: its cells' lines, margins and spacing", () => {
             expect([getComputedStyle(own).paddingTop, getComputedStyle(own).paddingLeft]).toEqual(['4px', '10px']);
         });
 
+        it('draws the lines of a table from a file outside the room its cells give the text and the height its rows state, as Word does', async () => {
+            const table = (eighths: number): string => `<table data-border-eighths="${eighths}"><tbody>`
+                + '<tr data-height="36"><td colwidth="150" data-lines="L"><p>a</p></td><td colwidth="150" data-lines="L"><p>b</p></td></tr>'.repeat(3)
+                    .replaceAll('L', ['top', 'right', 'bottom', 'left'].map((side) => eighths === 0 ? `${side}:0` : `${side}:${eighths}:000000:single`).join(' '))
+                + '</tbody></table>';
+            const scale = (): number => cells()[0].getBoundingClientRect().width / cells()[0].offsetWidth;
+            const steps = (): number[] => {
+                const tops = [...(fixture.nativeElement as HTMLElement).querySelectorAll('tr')].map((row) => row.getBoundingClientRect().top / scale());
+                return tops.slice(1).map((y, i) => y - tops[i]);
+            };
+            for (const eighths of [4, 12]) {
+                const [cell] = await mountWith(table(eighths));
+                const line = Math.max(1, eighths / 6);
+                // 5.4 pt is 7.2px: half the line that is drawn comes off it, so the text has the cell's width less two margins.
+                expect(Number.parseFloat(getComputedStyle(cell).paddingLeft), `${eighths} at the left`).toBeCloseTo(7.2 - line / 2, 1);
+                expect(Number.parseFloat(getComputedStyle(cell).paddingRight), `${eighths} at the right`).toBeCloseTo(7.2 - line / 2, 1);
+                // 36 pt is 48px, more than its text needs, and the line on top of it.
+                for (const step of steps()) expect(Math.abs(step - 48 - eighths / 6), `${eighths} from row to row: ${step}`).toBeLessThan(0.35);
+                expect((fixture.componentInstance as unknown as { tiptap: Editor }).tiptap.getHTML()).toContain('data-height="36"');
+            }
+            // The same table without a line: nothing is added and nothing is taken.
+            const [bare] = await mountWith(table(0).replace('data-border-eighths="0"', 'data-width-twips="4500"'));
+            expect(getComputedStyle(bare).paddingLeft).toBe('7.2px');
+            for (const step of steps()) expect(Math.abs(step - 48), `no line: ${step}`).toBeLessThan(0.35);
+        });
+
+        it('makes a row as tall as its text and the lines its file states, not the wider ones on the screen', async () => {
+            const p = (text: string, after = 0): string => `<p data-shown-spacing="before:0 after:${after} line:240:auto">${text}</p>`;
+            const table = (eighths: number, after = 0): string => `<table data-border-eighths="${eighths}"><tbody>`
+                + `<tr><td>${p('a')}${p('b', after)}</td><td>${p('c')}</td></tr>`.repeat(4)
+                + '</tbody></table>';
+            const steps = (): number[] => {
+                const scale = cells()[0].getBoundingClientRect().width / cells()[0].offsetWidth;
+                const tops = [...(fixture.nativeElement as HTMLElement).querySelectorAll('tr')].map((row) => row.getBoundingClientRect().top / scale);
+                return tops.slice(1).map((y, i) => y - tops[i]);
+            };
+            const text = (): number => {
+                const scale = cells()[0].getBoundingClientRect().width / cells()[0].offsetWidth;
+                return [...cells()[0].querySelectorAll('p')].reduce((sum, p) => sum + p.getBoundingClientRect().height / scale, 0);
+            };
+            // Half a point is two thirds of a pixel; three points are four, drawn as they are.
+            for (const [eighths, after, wanted] of [[4, 0, 2 / 3], [24, 0, 4], [4, 120, 2 / 3 + 8]]) {
+                await mountWith(table(eighths, after));
+                for (const step of steps()) expect(Math.abs(step - text() - wanted), `${eighths}, ${after}: ${step} for ${text()}`).toBeLessThan(0.2);
+                expect((fixture.componentInstance as unknown as { tiptap: Editor }).tiptap.getHTML(), 'nothing of it is saved').not.toContain('margin-bottom');
+            }
+        });
+
+        it('gives a table from a file the same rows and the same room for text at every zoom', async () => {
+            const host = (): HTMLElement => fixture.nativeElement as HTMLElement;
+            const lines = ['top', 'right', 'bottom', 'left'].map((side) => `${side}:4:000000:single`).join(' ');
+            const p = '<p data-shown-spacing="before:0 after:0 line:240:auto">';
+            await mountWith('<table data-border-eighths="4"><tbody>'
+                + `<tr><td colwidth="150" data-lines="${lines}">${p}a</p></td><td colwidth="150" data-lines="${lines}">${p}b</p></td></tr>`.repeat(5)
+                + `<tr data-height="36"><td data-lines="${lines}">${p}a</p></td><td data-lines="${lines}">${p}b</p></td></tr>`.repeat(2)
+                + '</tbody></table>');
+            const page = host().querySelector<HTMLElement>('.ProseMirror')!;
+            const seen: { zoom: number; drawn: number; step: number; stated: number; room: number }[] = [];
+            for (const zoom of [1, 0.32, 1.31, 1.673, 2]) {
+                host().style.setProperty('--cms-page-zoom', String(zoom));
+                page.style.zoom = String(zoom);
+                await settle();
+                const tops = [...page.querySelectorAll('tr')].map((row) => row.getBoundingClientRect().top / zoom);
+                const text = cells()[2].querySelector('p')!.getBoundingClientRect();
+                seen.push({
+                    zoom, drawn: Number.parseFloat(getComputedStyle(cells()[2]).borderTopWidth),
+                    step: tops[2] - tops[1] - text.height / zoom, stated: tops[6] - tops[5], room: text.width / zoom,
+                });
+            }
+            // The control: the line itself is not as wide at every zoom, or there would be nothing to give back.
+            expect(Math.max(...seen.map((s) => s.drawn)) - Math.min(...seen.map((s) => s.drawn)), JSON.stringify(seen)).toBeGreaterThan(1);
+            for (const { zoom, step, stated, room } of seen) {
+                expect(Math.abs(step - 2 / 3), `${zoom}: over its text ${step}`).toBeLessThan(0.2);
+                expect(Math.abs(stated - 48 - 2 / 3), `${zoom}: of a stated height ${stated}`).toBeLessThan(0.35);
+                expect(Math.abs(room - seen[0].room), `${zoom}: room ${room} for ${seen[0].room}`).toBeLessThan(0.2);
+            }
+        });
+
         it('keeps the guide lines on a table from a file with no line at all, and a table written here as it was', async () => {
             const [bare] = await mountWith('<table data-border-eighths="0"><tbody><tr><td data-lines="top:0 right:0 bottom:0 left:0"><p>x</p></td></tr></tbody></table>');
             expect(getComputedStyle(bare).borderTopStyle).toBe('dashed');
@@ -185,6 +263,45 @@ describe("a table from a file: its cells' lines, margins and spacing", () => {
             expect(counted()).toBeCloseTo(table.getBoundingClientRect().height, 1);
             editor.chain().setTextSelection(4).deleteRow().run();
             expect(counted(), 'and is as high as before without the row').toBeCloseTo(heightPx, 1);
+        });
+
+        it('holds a table beside a floating one below those on its other side, where the layout has it', async () => {
+            const table = (float: string, widthPx: number, points: number): string => `<table data-cell-margin-twips="0"${float}><tbody>`
+                + `<tr data-height="${points}"><td colwidth="${widthPx}"><p>x</p></td></tr></tbody></table>`;
+            // 180px high at the left. The table of the text comes below it, and beside one at the right.
+            const above = table(' data-float="h:margin xspec:left v:text y:0"', 300, 135);
+            const beside = table(' data-float="h:margin xspec:right v:text y:0"', 300, 75);
+            const own = table('', 310, 75);
+            for (const [order, doc, downPx] of [
+                ['its neighbour after it', `${above}<p>x</p>${own}${beside}<p>y</p>`, -100],
+                ['its neighbour before it', `${above}<p>x</p>${beside}${own}<p>y</p>`, 160],
+            ] as const) {
+                await mountWith(doc);
+                const host = fixture.nativeElement as HTMLElement;
+                host.classList.add('cms-editor--paged');
+                for (const [name, value] of [['page-width', '794px'], ['page-margin-left', '48px'], ['page-margin-right', '48px']]) {
+                    host.style.setProperty(`--cms-${name}`, value);
+                }
+                const { view } = (fixture.componentInstance as unknown as { tiptap: Editor }).tiptap;
+                const at: number[] = [];
+                view.state.doc.forEach((node, offset) => { if (node.type.name === 'table') at.push(offset); });
+                const [text, next] = order === 'its neighbour after it' ? [at[1], at[2]] : [at[2], at[1]];
+                const box = (offset: number): HTMLElement => view.nodeDOM(offset) as HTMLElement;
+                const drawn = (offset: number): DOMRect => (box(offset).querySelector('table') ?? box(offset)).getBoundingClientRect();
+                const draw = (side: 'left' | 'right' | 'both'): void => view.dispatch(view.state.tr.setMeta(tableFloatPageKey, {
+                    widthPx: 794, marginLeftPx: 48, marginRightPx: 48, downPx: { [next]: downPx }, beside: { [text]: side },
+                }));
+
+                draw('right');
+                const foot = drawn(at[0]).bottom;
+                expect(Math.abs(drawn(text).top - foot), `${order}: at the foot of the one above it`).toBeLessThan(3);
+                expect(Math.abs(drawn(text).left - drawn(at[0]).left), `${order}: at the left edge`).toBeLessThan(3);
+                draw('left');
+                expect(getComputedStyle(box(text)).clear).toBe('right');
+                draw('both');
+                expect(getComputedStyle(box(text)).clear).toBe('none');
+                if (order === 'its neighbour after it') expect(drawn(text).top, 'the subject: held by nothing it goes up beside it').toBeLessThan(foot - 50);
+            }
         });
 
         it('draws a table in a box of its own also where the document is only read: there too its box can be lower than it is', async () => {

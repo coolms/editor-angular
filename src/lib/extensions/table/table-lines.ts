@@ -8,6 +8,24 @@ const KINDS: Readonly<Record<string, string>> = {
     dashed: 'dashed', dashSmallGap: 'dashed', dotted: 'dotted', double: 'double',
 };
 
+/** One pixel of the screen in the page's own measure: the page is drawn larger or smaller, and the whole window may be too. */
+const SCREEN_PIXEL = 'calc(1px / (var(--cms-page-zoom, 1) * var(--cms-screen-ratio, 1)))';
+
+/**
+ * How wide the browser draws a line of so many points: whole pixels of the screen, one at the least. Half a point takes
+ * 0.75 pt of the page at 100%, 0.45 pt at 167% and 2.35 pt at 32%. What the line takes from a cell is given back by this
+ * width, or a table would be as tall as the zoom makes it. The thousandth keeps a whole number of pixels whole.
+ */
+export const drawnLine = (points: number): string =>
+    `max(${SCREEN_PIXEL}, round(down, max(1px, ${points}pt) + ${SCREEN_PIXEL} / 1000, ${SCREEN_PIXEL}))`;
+
+/** The widths of a cell's four lines in eighths of a point, or null where the value does not state all four. */
+export function cellLineEighths(value: string): Record<typeof SIDES[number], number> | null {
+    if (cellLinesStyle(value) === null) return null;
+    const [top, right, bottom, left] = value.trim().split(/\s+/).map((part) => Number(part.split(':')[1]));
+    return { top, right, bottom, left };
+}
+
 /**
  * The style that draws a cell's lines, or null where the value does not state all four. A side without a line says
  * `none`, which gives way to the neighbour's line where two cells share a border. Widths are in eighths of a point.

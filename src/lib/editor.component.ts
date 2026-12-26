@@ -55,7 +55,7 @@ import {
     drawnHeightPx, floatDrawing, floatPushPx, pageAnchoredDownPx, sharedRoom, textAnchoredDownPx, textBand, type FloatOnPage,
     type FloatPage, type LineOnPage, type TextBand,
 } from './extensions/table/table-float';
-import { floatTableAt, floatsOfPages, flowBlocksFromDoc, fontFamiliesIn, pageOpensAt, rowPositionOf, type BlockBox, type TabSource } from './pagination/flow-blocks';
+import { floatTableAt, floatsOfPages, flowBlocksFromDoc, fontFamiliesIn, pageOpensAt, rowPositionOf, tablesBeside, type BlockBox, type TabSource } from './pagination/flow-blocks';
 import { atFullSize } from './pagination/measure-at-full-size';
 import {
     createPagination, gapHeightHost, lineBoxesFrom, lineBoxKey, pageContentTop, paginationKey,
@@ -904,11 +904,18 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
             pointer-events: none;
             zoom: var(--cms-page-zoom, 1);
         }
-        /* A table in the flow starts below the floating tables before it, never beside them: where Word puts it, and
-         * where the layout engine counts it. */
-        .cms-editor--paged .ProseMirror > table:not([data-floating]),
-        .cms-editor--paged .ProseMirror > .tableWrapper:not([data-floating]) {
+        /* A table in the flow starts below the floating tables before it, or beside one that leaves it room: as Word
+         * does, where the layout engine counts it. Beside one it is still held below those on its other side, else it
+         * would go up beside the last of them. */
+        .cms-editor--paged .ProseMirror > table:not([data-floating]):not([data-beside-float]),
+        .cms-editor--paged .ProseMirror > .tableWrapper:not([data-floating]):not([data-beside-float]) {
             clear: both;
+        }
+        .cms-editor--paged .ProseMirror > [data-beside-float=right] {
+            clear: left;
+        }
+        .cms-editor--paged .ProseMirror > [data-beside-float=left] {
+            clear: right;
         }
         /* A floating table keeps the clear space its file states (the float's own margins) and none of its own: the
          * table's .5em/.75em drew it 7px below where the layout put it, and made it count 18px taller than it is
@@ -2366,6 +2373,8 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
 
     private fitSheet(): void {
         const host = this.host.nativeElement;
+        // The lines of a table are drawn in whole pixels of the screen: the browser's own zoom counts with the page's.
+        host.style.setProperty('--cms-screen-ratio', String(window.devicePixelRatio || 1));
         const geometry = this.pageGeometry();
         const mount = this.editorMountRef?.nativeElement;
         if (!geometry || !mount) return;
@@ -2694,6 +2703,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                     page,
                     side: floatDrawing(from.float, placed.widthPx, floatPage).side,
                     paragraphPx: first.yPx,
+                    topPx: first.yPx + downPx[from.offset] - placed.marginTopPx,
                     heightPx: placed.heightPx,
                     footPx: first.yPx + downPx[from.offset] + placed.heightPx + placed.marginBottomPx,
                     apart: from.float.overlapNever,
@@ -2703,7 +2713,9 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                 if (band !== null) bands[from.offset] = band;
             }
         });
-        const drawnFloatPage = { ...floatPage, downPx, boxes: sharedRoom(placedFloats), bands };
+        const drawnFloatPage = { ...floatPage, downPx, boxes: sharedRoom(placedFloats), bands,
+            beside: tablesBeside(items, pagination.pages, (placed) =>
+                floatDrawing(floatTableAt.get(placed)!.float, placed.widthPx, floatPage).side) };
 
         // Meta only: the document does not change, so this neither enters the
         // undo history nor re-triggers onUpdate.

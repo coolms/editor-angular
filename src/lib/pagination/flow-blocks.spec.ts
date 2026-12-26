@@ -1,7 +1,7 @@
 import { Schema, type Node as ProseMirrorNode } from '@tiptap/pm/model';
-import { isFlowTable, type FlowBlock, type FlowFloatingTable, type FlowItem, type Page } from '@coolms/document-engine';
+import { isFlowTable, type FlowBlock, type FlowFloatingTable, type FlowItem, type Page, type PlacedRow } from '@coolms/document-engine';
 
-import { floatsOfPages, flowBlocksFromDoc, fontFamiliesIn, pageOpensAt, rowPositionOf, type BlockBox, type FlowOptions }
+import { floatsOfPages, flowBlocksFromDoc, fontFamiliesIn, pageOpensAt, rowPositionOf, tablesBeside, type BlockBox, type FlowOptions }
     from './flow-blocks';
 import { defaultTabPx, effectiveTabStops, parseTabTokens } from './tab-stops';
 
@@ -32,7 +32,7 @@ describe('flowBlocksFromDoc', () => {
             // Enough of a table to exercise the row-height seam. Named exactly
             // as the editor's nodes are, because the mapper dispatches on those
             // names and a spec that renamed them would prove nothing.
-            table: { group: 'block', content: 'tableRow+', attrs: { float: { default: null } } },
+            table: { group: 'block', content: 'tableRow+', attrs: { float: { default: null }, borderEighths: { default: null } } },
             tableRow: {
                 content: 'tableCell+',
                 attrs: { height: { default: null }, repeatHeader: { default: false } },
@@ -372,6 +372,36 @@ describe('flowBlocksFromDoc', () => {
         expect(item.rows[1]?.heightPx).toBe(40);
         // The editor draws each row whole, so the layout is told to move it whole.
         expect(item.rows.map((row) => row.cantSplit)).toEqual([true, true]);
+    });
+
+    it('counts the line above a row of a file once: over the height the row states, and once in the row the browser drew', () => {
+        const doc = schema.node('doc', null, [
+            schema.node('table', { borderEighths: 6 }, [30, 30, null].map((height) =>
+                schema.node('tableRow', { height }, [schema.node('tableCell', null, [paragraph('x')])]))),
+        ]);
+        const rows: number[] = [];
+        doc.descendants((node, pos) => { if (node.type.name === 'tableRow') rows.push(pos); });
+        // 30 pt and a line of 0.75 pt are 41px. The first row is not drawn yet, the second is drawn 61px, the third states nothing.
+        const drawn = new Map([[rows[1], 61], [rows[2], 21]]);
+        const [item] = flowBlocksFromDoc(doc, { ...options(), cellBorderPx: 1, measureHeightAt: (pos: number) => drawn.get(pos) ?? null });
+        if (undefined === item || !isFlowTable(item)) throw new Error('expected a table');
+        // The engine adds the line, one pixel, to each of these itself.
+        expect(item.rows.map((row) => row.heightPx)).toEqual([40, 60, 20]);
+    });
+
+    it('counts a line of a file as wide as the file says, and a line of a table written here as it is drawn', () => {
+        const linesOf = (borderEighths: number | null): [number | undefined, number | undefined, number | undefined, number | undefined] => {
+            const doc = schema.node('doc', null, [schema.node('table', { borderEighths }, [36, null].map((height) =>
+                schema.node('tableRow', { height }, [schema.node('tableCell', null, [paragraph('x')])])))]);
+            const [item] = flowBlocksFromDoc(doc, { ...options(), cellBorderPx: 1, measureHeightAt: () => null });
+            if (undefined === item || !isFlowTable(item)) throw new Error('expected a table');
+
+            return [item.borders?.top?.widthPx, item.borders?.insideH?.widthPx, item.borders?.insideV?.widthPx, item.rows[0].heightPx];
+        };
+        // 3 pt is 4px, a line of 0.375 pt half a pixel, which the browser draws as a whole one; what the row states stays as it is.
+        expect(linesOf(24)).toEqual([4, 4, 1, 48]);
+        expect(linesOf(3)).toEqual([0.5, 0.5, 1, 48]);
+        expect(linesOf(null)).toEqual([1, 1, 1, 48]);
     });
 
     /**
@@ -752,5 +782,38 @@ describe('tab stops', () => {
         expect(defaultTabPx(null)).toBe(48);
         expect(defaultTabPx('nonsense')).toBe(48);
         expect(defaultTabPx('0')).toBe(48);
+    });
+});
+
+describe('tablesBeside', () => {
+    const table = (at: number): FlowItem => ({ at, columnWidthsPx: [100], rows: [] });
+    const row = (blockIndex: number, yPx: number): PlacedRow => ({ blockIndex, yPx, heightPx: 20 }) as unknown as PlacedRow;
+    const float = (yPx: number, heightPx: number, isTable = true): Page['floats'][number] =>
+        ({ exclusion: { xPx: 0, yPx, widthPx: 100, heightPx }, ...(isTable ? { rows: [] } : {}) }) as unknown as Page['floats'][number];
+    /** A paragraph with floating tables, each named by the side it is drawn on. */
+    type Side = 'left' | 'right' | 'center';
+    const carrier = (...sides: Side[]): FlowItem => ({ spans: [], floats: sides.map((side) => ({ side })) }) as unknown as FlowItem;
+    const sideOf = (float: unknown): Side => (float as { side: Side }).side;
+
+    it('names the tables that stand at the height of a floating one, on any of their rows and on its page alone', () => {
+        const items = [table(1), table(11), table(21), carrier('right', 'right')];
+        const pages = [
+            { rows: [row(0, 0), row(0, 20), row(1, 60)], floats: [float(30, 30)] },
+            { rows: [row(2, 40)], floats: [float(0, 40)] },
+        ];
+        expect(tablesBeside(items, pages, sideOf), 'the second starts at its foot, the third under one of its own page').toEqual({ 0: 'right' });
+        expect(tablesBeside(items, [{ rows: [row(0, 0)], floats: [float(0, 40, false)] }], sideOf), 'a picture is no table').toEqual({});
+    });
+
+    it('names the side of the floating tables beside it, and not of one that ends above it', () => {
+        const beside = (...floats: [Side, number][]): unknown => tablesBeside(
+            [table(1), carrier(...floats.map(([side]) => side))],
+            [{ rows: [row(0, 100), row(0, 120)], floats: floats.map(([, yPx]) => float(yPx, 40)) }],
+            sideOf,
+        );
+        expect(beside(['left', 60], ['right', 90]), 'the left one ends where the table starts').toEqual({ 0: 'right' });
+        expect(beside(['right', 60], ['left', 90])).toEqual({ 0: 'left' });
+        expect(beside(['left', 90], ['right', 130]), 'one on each side').toEqual({ 0: 'both' });
+        expect(beside(['center', 90])).toEqual({ 0: 'both' });
     });
 });

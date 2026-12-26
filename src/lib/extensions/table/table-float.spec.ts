@@ -6,7 +6,7 @@ import type { DecorationSet } from '@tiptap/pm/view';
 import { tableFloatPageKey, tableFloatPlugin } from './table-float-plugin';
 import {
     floatDrawing, floatPushPx, floatStyle, flowFloatOf, pageAnchoredDownPx, readTableFloat, sharedRoom, textAnchoredDownPx,
-    textBand, type FloatOnPage, type FloatPage, type TextBand,
+    textBand, type FloatBox, type FloatOnPage, type FloatPage, type TextBand,
 } from './table-float';
 
 /** A4 at 96 px to the inch with half-inch margins, as the dessert file: 794 px wide, 48 px margins. */
@@ -201,7 +201,7 @@ describe('floatPushPx', () => {
  */
 describe('sharedRoom', () => {
     const at = (offset: number, paragraphPx: number, footPx: number, more: Partial<FloatOnPage> = {}): FloatOnPage =>
-        ({ offset, page: 2, side: 'right', paragraphPx, heightPx: footPx - paragraphPx, footPx, apart: false, ...more });
+        ({ offset, page: 2, side: 'right', paragraphPx, topPx: paragraphPx, heightPx: footPx - paragraphPx, footPx, apart: false, ...more });
 
     it('ends the first box where the second begins, and gives the second the room of both', () => {
         expect(sharedRoom([at(5, 100, 168), at(9, 163, 273)])).toEqual({
@@ -210,6 +210,48 @@ describe('sharedRoom', () => {
         expect(sharedRoom([at(5, 100, 300), at(9, 163, 200)]), 'the second is the shorter one').toEqual({
             5: { belowPx: -138, fromParagraph: false, heightPx: 200 }, 9: { belowPx: 100, fromParagraph: true, heightPx: 37 },
         });
+    });
+
+    it('leaves the text the room between two of them, where the first ends above the top of the second', () => {
+        const second = at(9, 163, 273, { topPx: 200, heightPx: 73 });
+        expect(sharedRoom([at(5, 100, 168), second])).toEqual({
+            5: { belowPx: -6, fromParagraph: false, heightPx: 68 }, 9: { belowPx: 0, fromParagraph: false, aboveToPx: 5, heightPx: 73 },
+        });
+        expect(sharedRoom([at(5, 100, 200), second])[9], 'it reaches the top of the second').toEqual({ belowPx: 0, fromParagraph: true, heightPx: 73 });
+        expect(sharedRoom([at(3, 100, 168), at(5, 100, 180), second])[9], 'the lower one of two').toMatchObject({ aboveToPx: 17 });
+        expect(sharedRoom([at(3, 100, 168), at(5, 100, 220), second])[9], 'one of two reaches it').toMatchObject({ fromParagraph: true });
+    });
+
+    it('draws a heading in that room at the edge of the page, and the text beside each of the two', () => {
+        for (const side of ['left', 'right'] as const) {
+            const float = readTableFloat(`h:margin xspec:${side} v:text y:0 gap:180,180,0,0`)!;
+            // The first ends 4px below the paragraph the second hangs from, and the second stands 64px below that paragraph.
+            const boxes = sharedRoom([at(1, 0, 104, { side }), at(2, 100, 300, { side, topPx: 164, heightPx: 136 })]);
+            const draw = (box: FloatBox): { heading: DOMRect[]; words: DOMRect[]; beside: DOMRect; first: DOMRect; second: DOMRect; page: DOMRect } => {
+                document.body.innerHTML = `<div data-page style="width: 698px; font: 16px/20px monospace">
+                    <div data-first style="${floatStyle(float, 338, PAGE, 0, boxes[1])}"></div>${'<p style="margin: 0">One</p>'.repeat(5)}
+                    <div data-second style="${floatStyle(float, 338, PAGE, 64, box, { topPx: 5, footPx: 0 })}"><div style="height: 136px"></div></div>
+                    <p style="margin: 0"><span data-beside>One</span></p><p style="margin: 0"><span data-heading>${'x'.repeat(60)}</span></p>
+                    <p style="margin: 0">One</p><p style="margin: 0">One</p><p style="margin: 0"><span data-words>${'words '.repeat(60)}</span></p></div>`;
+                const lines = (name: string): DOMRect[] => [...document.querySelector(`[data-${name}]`)!.getClientRects()];
+                return {
+                    heading: lines('heading'), words: lines('words'), beside: lines('beside')[0], first: lines('first')[0], second: lines('second')[0], page: lines('page')[0],
+                };
+            };
+
+            const { heading, words, beside, first, second, page } = draw(boxes[2]);
+            expect([second.top - page.top, second[side]], `${side}: the second where it was placed`).toEqual([164, page[side]]);
+            expect([heading.length, heading[0].left, heading[0].top - page.top < 125], `${side}: the heading at the edge, in one line`).toEqual([1, page.left, true]);
+            const clear = (line: DOMRect, table: DOMRect): boolean => (side === 'left' ? line.left >= table.right : line.right <= table.left);
+            expect(clear(beside, first), `${side}: the line that begins beside the first`).toBe(true);
+            const next = words.filter((line) => line.bottom > second.top + 1 && line.top < second.bottom - 1);
+            expect(next.length, `${side}: lines beside the second`).toBeGreaterThanOrEqual(2);
+            expect(next.every((line) => clear(line, second)), `${side}: clear of the second`).toBe(true);
+
+            const held = draw({ belowPx: 0, fromParagraph: true, heightPx: 136 }).heading[0];
+            expect(held.left > page.left || held.top - page.top > 125, `${side}: the subject: clear of the whole box it has no place there`).toBe(true);
+        }
+        document.body.innerHTML = '';
     });
 
     it('hands the room on through three of them, and takes no more from a box than it has', () => {
@@ -329,6 +371,14 @@ describe('textBand', () => {
     it('ends a little over the foot where a line starts at it, and nowhere else', () => {
         expect(textBand(60, 190, [line(190)])).toEqual({ topPx: 0, footPx: 5 });
         expect(textBand(60, 190, [line(180), line(200)])).toBeNull();
+    });
+
+    it('is counted from the top of the table, which may stand above its paragraph', () => {
+        const float = readTableFloat('h:margin x:0 v:page y:0 gap:180,180,0,0')!;
+        const style = (downPx: number, topPx: number, footPx = 0): string => floatStyle(float, 300, PAGE, downPx, undefined, { topPx, footPx });
+        expect(style(40, 8)).toContain('inset(48px 0 0 0)');
+        expect(style(-250, 8), 'the line stands 242 over the paragraph, whose own lines keep clear of the whole table').not.toContain('shape-outside');
+        expect(style(-250, 8, 5)).toContain('inset(0px 0 5px 0)');
     });
 
     it('keeps the heading over the tables, and the line after them at their foot, at every zoom', () => {
