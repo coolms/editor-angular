@@ -90,6 +90,11 @@ export interface FloatBox {
     readonly belowPx: number;
     /** The text keeps clear from the table's paragraph on, not only from its top. */
     readonly fromParagraph: boolean;
+    /**
+     * How far below its paragraph a table before it reaches that ends above its own top: the text keeps clear down to
+     * there and again from the top on, and has the room between the two.
+     */
+    readonly aboveToPx?: number;
     /** The table's height as the layout counts it. */
     readonly heightPx: number;
 }
@@ -102,6 +107,8 @@ export interface FloatOnPage {
     readonly side: FloatDrawing['side'];
     /** The first line of the paragraph it is anchored to. */
     readonly paragraphPx: number;
+    /** Its top, the clear space above it included. */
+    readonly topPx: number;
     readonly heightPx: number;
     /** Its foot, the clear space below it included. */
     readonly footPx: number;
@@ -115,7 +122,8 @@ export interface FloatOnPage {
  * Word draws two floating tables where the file places them, one over the other if need be. Two CSS floats never
  * overlap: the later one went to the other side of the page, or below the first, and the text between them with it. So
  * the first one's box ends where the later one's begins, at the later one's paragraph, and the later one's box keeps
- * the text clear of both from there on: down to the lower of the two feet.
+ * the text clear of both from there on: down to the lower of the two feet. Where the first ends above the later one's
+ * top, the room between them stays the text's: dessert.docx, page 1, where a heading stands there.
  */
 export function sharedRoom(floats: readonly FloatOnPage[]): Record<number, FloatBox> {
     const boxes: Record<number, FloatBox> = {};
@@ -129,7 +137,13 @@ export function sharedRoom(floats: readonly FloatOnPage[]): Record<number, Float
             feet.set(later, Math.max(feet.get(later) ?? 0, foot));
             // A pixel less than its room, so that a rounding never makes the two meet; never less than nothing.
             feet.set(first, Math.max(first.paragraphPx, later.paragraphPx - 1));
-            boxes[later.offset] = { belowPx: 0, fromParagraph: true, heightPx: later.heightPx };
+            const met = boxes[later.offset];
+            boxes[later.offset] = foot >= later.topPx || met?.fromParagraph === true
+                ? { belowPx: 0, fromParagraph: true, heightPx: later.heightPx }
+                : {
+                    belowPx: 0, fromParagraph: false, heightPx: later.heightPx,
+                    aboveToPx: Math.max(met?.aboveToPx ?? 0, foot - later.paragraphPx),
+                };
             boxes[first.offset] ??= { belowPx: 0, fromParagraph: false, heightPx: first.heightPx };
         }
     });
@@ -208,6 +222,12 @@ export function floatDrawing(float: TableFloat, widthPx: number, page: FloatPage
     return { side: leftPx + widthPx / 2 > columnPx / 2 ? 'right' : 'left', leftPx, downPx };
 }
 
+/** A shape as wide as its box from its top to `above` and from `from` to `end`; between them nothing but the box's own edge. */
+function twoPieces(side: 'left' | 'right', above: string, from: string, end: string): string {
+    const [edge, far] = side === 'left' ? ['0', '100%'] : ['100%', '0'];
+    return `polygon(${edge} 0, ${far} 0, ${far} ${above}, ${edge} ${above}, ${edge} ${from}, ${far} ${from}, ${far} ${end}, ${edge} ${end})`;
+}
+
 /** The style of a floating table's wrapper: a CSS float at its side and offset, with the clear space text keeps. */
 export function floatStyle(float: TableFloat, widthPx: number, page: FloatPage, placedDownPx?: number, box?: FloatBox, band?: TextBand): string {
     const drawn = floatDrawing(float, widthPx, page, placedDownPx);
@@ -219,9 +239,13 @@ export function floatStyle(float: TableFloat, widthPx: number, page: FloatPage, 
     // counted from the top of the table, which may stand above the paragraph where the box begins.
     const from = box?.fromParagraph === true ? 0 : Math.max(0, drawn.downPx + (band?.topPx ?? 0));
     // The box of a table that shares its room ends where the shared room does, not at the table's own foot.
-    const to = box === undefined ? band?.footPx ?? 0 : 0;
+    const above = box?.aboveToPx ?? 0;
+    const to = box === undefined || (above > 0 && box.belowPx === 0) ? band?.footPx ?? 0 : 0;
+    const shape = above > 0 && above < from
+        ? twoPieces(drawn.side === 'right' ? 'right' : 'left', px(above), px(from), to > 0 ? `calc(100% - ${px(to)})` : '100%')
+        : `inset(${px(above > 0 ? 0 : from)} 0 ${to > 0 ? px(to) : 0} 0)`;
     const down = from > 0 || to > 0
-        ? `margin-top: ${px(drawn.downPx)}; shape-outside: inset(${px(from)} 0 ${to > 0 ? px(to) : 0} 0) margin-box`
+        ? `margin-top: ${px(drawn.downPx)}; shape-outside: ${shape} margin-box`
         : `margin-top: ${px(drawn.downPx)}`;
     // Zoomed, a browser rounds a table's lines to whole pixels of the screen and draws it higher than it is counted: by
     // that pixel a box that ends where another begins met it after all. So that box has the height that was counted,

@@ -11,6 +11,8 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **A heading between two floating tables on one side of a page stands at the edge**, also where the first of them ends
+  below the paragraph the second one hangs from. It ran beside the second table.
 - **A table in the text of a Word file stands beside a floating table**, at the other side of the page, as in Word. It
   went below it, often to the next page.
 - **A row of a table from a Word file is as tall as its text and the line the file states.** The browser draws a

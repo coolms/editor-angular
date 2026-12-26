@@ -2703,6 +2703,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                     page,
                     side: floatDrawing(from.float, placed.widthPx, floatPage).side,
                     paragraphPx: first.yPx,
+                    topPx: first.yPx + downPx[from.offset] - placed.marginTopPx,
                     heightPx: placed.heightPx,
                     footPx: first.yPx + downPx[from.offset] + placed.heightPx + placed.marginBottomPx,
                     apart: from.float.overlapNever,
