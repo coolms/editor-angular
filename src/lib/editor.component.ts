@@ -683,9 +683,14 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
         }
         /* A tab drawn at the room the layout gave it, up to its stop: the box
          * holds the width, tab-size 0 takes the browser's own advance away. A
-         * leader fills the room along the baseline, as Word draws it. */
+         * leader fills the room along the baseline, as Word draws it. The box
+         * has a height of its own, from 1em above the baseline to 0.2em below
+         * it, and its margins take that height away again, so it never makes
+         * its line higher, however tight the line is. */
         .ProseMirror .cms-tab {
             display: inline-block;
+            height: 1.2em;
+            margin: -1em 0 -0.2em;
             tab-size: 0;
             white-space: pre;
             overflow: hidden;
@@ -713,6 +718,11 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
          * be a measured height. */
         .ProseMirror [data-cms-line-box] .cms-page-gap {
             line-height: normal;
+        }
+        /* ...and a tab, whose box is no part of its line: the caret in it
+         * stands at the height of the text beside it. */
+        .ProseMirror [data-cms-line-box] .cms-tab {
+            line-height: 1.2;
         }
 
         /* The page gap: what pushes the content that overran a page onto the

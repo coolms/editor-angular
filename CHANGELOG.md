@@ -19,6 +19,8 @@ predate this file would be a worse record than not having them.
 - **A line break that goes on below the floating tables does so, and stays in the file** (`w:br` with `w:clear`, a break
   with `data-clear`): the text after it stood beside the tables, and a save made it a plain break.
 - **A line break inside a paragraph counts when pages are laid out**: the paragraph was counted one line short for each.
+- **The leader of a tab is drawn**: the dots, dashes or line up to its stop, as before the page number of a table of
+  contents. The room of the tab was there and had no height in a document laid out in pages.
 - **A space at the end of a line of a page hangs over its edge**, as in Word. It had to fit as well, so a word that just
   fits went to the next line.
 - **Pages with tables break in the same place at every zoom**: the rows were measured with the lines of the zoom the page
