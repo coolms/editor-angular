@@ -2,7 +2,9 @@ import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import type {
     BlockStyle, BorderSide, BorderStyle, FlowBlock, FlowFloatingTable, FlowItem, FlowTable, FlowTableCell, FlowTableRow, Page, TabStop, TextSpan,
 } from '@coolms/document-engine';
-import { flowFloatOf, readTableFloat, type FloatPage, type TableFloat } from '../extensions/table/table-float';
+import {
+    flowFloatOf, readTableFloat, type FloatDrawing, type FloatPage, type FloatSide, type TableFloat,
+} from '../extensions/table/table-float';
 import { tableWidthPx } from '../extensions/table/table-float-plugin';
 import { rulesAboveRows } from '../extensions/table/table-from-file';
 
@@ -328,6 +330,40 @@ export function floatsOfPages(items: readonly FlowItem[], pages: readonly Pick<P
 
         return inOrder.slice(first, from);
     });
+}
+
+/**
+ * The tables in the text that the layout left beside a floating table, by their position in the document: some part of
+ * them stands at the height of one, clear space included. Every other one starts below the floating tables before it.
+ * With each the side its neighbours are drawn on: freed on both, a browser would put it up beside a floating table that
+ * the layout put it below.
+ *
+ * @param sideOf on which side of the page a floating table is drawn
+ */
+export function tablesBeside(
+    items: readonly FlowItem[],
+    pages: readonly Pick<Page, 'floats' | 'rows'>[],
+    sideOf: (float: FlowFloatingTable) => FloatDrawing['side'],
+): Record<number, FloatSide> {
+    const found: Record<number, FloatSide> = {};
+    const handed = floatsOfPages(items, pages);
+    pages.forEach((page, on) => {
+        for (const row of page.rows) {
+            const table = items[row.blockIndex];
+            if (undefined === table || !isFlowTableItem(table) || undefined === table.at) continue;
+            const at = table.at - 1;
+            page.floats.forEach(({ rows, exclusion }, index) => {
+                const float = handed[on]?.[index];
+                if (undefined === rows || undefined === float) return;
+                if (exclusion.yPx >= row.yPx + row.heightPx || exclusion.yPx + exclusion.heightPx <= row.yPx) return;
+                const drawn = sideOf(float);
+                const side = 'center' === drawn ? 'both' : drawn;
+                found[at] = undefined === found[at] || side === found[at] ? side : 'both';
+            });
+        }
+    });
+
+    return found;
 }
 
 /**

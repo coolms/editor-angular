@@ -331,6 +331,14 @@ describe('textBand', () => {
         expect(textBand(60, 190, [line(180), line(200)])).toBeNull();
     });
 
+    it('is counted from the top of the table, which may stand above its paragraph', () => {
+        const float = readTableFloat('h:margin x:0 v:page y:0 gap:180,180,0,0')!;
+        const style = (downPx: number, topPx: number, footPx = 0): string => floatStyle(float, 300, PAGE, downPx, undefined, { topPx, footPx });
+        expect(style(40, 8)).toContain('inset(48px 0 0 0)');
+        expect(style(-250, 8), 'the line stands 242 over the paragraph, whose own lines keep clear of the whole table').not.toContain('shape-outside');
+        expect(style(-250, 8, 5)).toContain('inset(0px 0 5px 0)');
+    });
+
     it('keeps the heading over the tables, and the line after them at their foot, at every zoom', () => {
         const left = readTableFloat('h:margin x:0 v:page y:0 gap:180,180,0,0')!;
         const right = readTableFloat('h:margin x:5350 v:page y:0 gap:180,180,0,0')!;

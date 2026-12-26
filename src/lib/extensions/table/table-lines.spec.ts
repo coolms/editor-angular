@@ -265,6 +265,45 @@ describe("a table from a file: its cells' lines, margins and spacing", () => {
             expect(counted(), 'and is as high as before without the row').toBeCloseTo(heightPx, 1);
         });
 
+        it('holds a table beside a floating one below those on its other side, where the layout has it', async () => {
+            const table = (float: string, widthPx: number, points: number): string => `<table data-cell-margin-twips="0"${float}><tbody>`
+                + `<tr data-height="${points}"><td colwidth="${widthPx}"><p>x</p></td></tr></tbody></table>`;
+            // 180px high at the left. The table of the text comes below it, and beside one at the right.
+            const above = table(' data-float="h:margin xspec:left v:text y:0"', 300, 135);
+            const beside = table(' data-float="h:margin xspec:right v:text y:0"', 300, 75);
+            const own = table('', 310, 75);
+            for (const [order, doc, downPx] of [
+                ['its neighbour after it', `${above}<p>x</p>${own}${beside}<p>y</p>`, -100],
+                ['its neighbour before it', `${above}<p>x</p>${beside}${own}<p>y</p>`, 160],
+            ] as const) {
+                await mountWith(doc);
+                const host = fixture.nativeElement as HTMLElement;
+                host.classList.add('cms-editor--paged');
+                for (const [name, value] of [['page-width', '794px'], ['page-margin-left', '48px'], ['page-margin-right', '48px']]) {
+                    host.style.setProperty(`--cms-${name}`, value);
+                }
+                const { view } = (fixture.componentInstance as unknown as { tiptap: Editor }).tiptap;
+                const at: number[] = [];
+                view.state.doc.forEach((node, offset) => { if (node.type.name === 'table') at.push(offset); });
+                const [text, next] = order === 'its neighbour after it' ? [at[1], at[2]] : [at[2], at[1]];
+                const box = (offset: number): HTMLElement => view.nodeDOM(offset) as HTMLElement;
+                const drawn = (offset: number): DOMRect => (box(offset).querySelector('table') ?? box(offset)).getBoundingClientRect();
+                const draw = (side: 'left' | 'right' | 'both'): void => view.dispatch(view.state.tr.setMeta(tableFloatPageKey, {
+                    widthPx: 794, marginLeftPx: 48, marginRightPx: 48, downPx: { [next]: downPx }, beside: { [text]: side },
+                }));
+
+                draw('right');
+                const foot = drawn(at[0]).bottom;
+                expect(Math.abs(drawn(text).top - foot), `${order}: at the foot of the one above it`).toBeLessThan(3);
+                expect(Math.abs(drawn(text).left - drawn(at[0]).left), `${order}: at the left edge`).toBeLessThan(3);
+                draw('left');
+                expect(getComputedStyle(box(text)).clear).toBe('right');
+                draw('both');
+                expect(getComputedStyle(box(text)).clear).toBe('none');
+                if (order === 'its neighbour after it') expect(drawn(text).top, 'the subject: held by nothing it goes up beside it').toBeLessThan(foot - 50);
+            }
+        });
+
         it('draws a table in a box of its own also where the document is only read: there too its box can be lower than it is', async () => {
             for (const readOnly of [false, true]) {
                 const [cell] = await mountWith(DOC, false, readOnly);

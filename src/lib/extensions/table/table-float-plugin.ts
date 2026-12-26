@@ -48,7 +48,13 @@ export function tableFloatPlugin(): Plugin<FloatPage | null> {
                 const drawn: Decoration[] = [];
                 state.doc.forEach((node, offset) => {
                     const float = node.type.name === 'table' ? readTableFloat(node.attrs['float']) : null;
-                    if (float === null) return;
+                    if (float === null) {
+                        const side = page.beside?.[offset];
+                        if (side !== undefined && node.type.name === 'table') {
+                            drawn.push(Decoration.node(offset, offset + node.nodeSize, { 'data-beside-float': side }));
+                        }
+                        return;
+                    }
                     drawn.push(Decoration.node(offset, offset + node.nodeSize, {
                         style: floatStyle(float, tableWidthPx(node), page, page.downPx?.[offset], page.boxes?.[offset], page.bands?.[offset]),
                         'data-floating': '',

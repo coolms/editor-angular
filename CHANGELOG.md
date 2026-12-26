@@ -11,6 +11,8 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **A table in the text of a Word file stands beside a floating table**, at the other side of the page, as in Word. It
+  went below it, often to the next page.
 - **A row of a table from a Word file is as tall as its text and the line the file states.** The browser draws a
   line in whole pixels of the screen: half a point took 0.75 pt at 100%, 0.45 pt at 167% and 2.35 pt at 32%, so a table was
   as tall as the zoom made it and what stands below it moved. And the lines of a floating table took the browser's rounded

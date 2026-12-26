@@ -35,7 +35,15 @@ export interface FloatPage {
     readonly boxes?: Readonly<Record<number, FloatBox>>;
     /** How much later than its top and earlier than its foot the text keeps clear of a table, by its position (see textBand). */
     readonly bands?: Readonly<Record<number, TextBand>>;
+    /**
+     * The tables in the text the layout left beside floating ones, by their position, and the side those are drawn on.
+     * There alone such a table is not held below: on its other side it starts below them, as every other table does.
+     */
+    readonly beside?: Readonly<Record<number, FloatSide>>;
 }
+
+/** Where the floating tables beside a table in the text are drawn; one in the middle counts for both sides. */
+export type FloatSide = 'left' | 'right' | 'both';
 
 /** The part of a floating table the text beside it is drawn clear of, less than the whole of it. */
 export interface TextBand {
@@ -207,8 +215,9 @@ export function floatStyle(float: TableFloat, widthPx: number, page: FloatPage, 
     const px = (n: number): string => `${Math.round(n * 100) / 100}px`;
     const below = `margin-bottom: ${px(float.gap.bottom / TWIPS_PER_PX + (box?.belowPx ?? 0))}`;
     // Pushed down by a margin, a float would keep the text out of the room above it too, so a heading over the table
-    // wrapped into the gap beside it. The shape that text avoids starts at the table, as the engine wraps it.
-    const from = box?.fromParagraph === true ? 0 : Math.max(0, drawn.downPx) + (band?.topPx ?? 0);
+    // wrapped into the gap beside it. The shape that text avoids starts at the table, as the engine wraps it. A band is
+    // counted from the top of the table, which may stand above the paragraph where the box begins.
+    const from = box?.fromParagraph === true ? 0 : Math.max(0, drawn.downPx + (band?.topPx ?? 0));
     // The box of a table that shares its room ends where the shared room does, not at the table's own foot.
     const to = box === undefined ? band?.footPx ?? 0 : 0;
     const down = from > 0 || to > 0
