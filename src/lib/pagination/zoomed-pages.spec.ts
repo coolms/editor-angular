@@ -1,3 +1,4 @@
+import { cellLinesStyle, drawnLine } from '../extensions/table/table-lines';
 import { atFullSize } from './measure-at-full-size';
 
 /**
@@ -32,6 +33,29 @@ describe('atFullSize', () => {
             expect(row.getBoundingClientRect().height, `shown at ${zoom}`).toBeLessThan(full);
             expect(atFullSize(surface, zoom, () => row.getBoundingClientRect().height), `measured at ${zoom}`).toBe(full);
         }
+    });
+
+    it('measures rows with their lines as 100% does, where the lines follow the zoom of the page', () => {
+        const host = document.createElement('div');
+        document.body.appendChild(host).appendChild(surface);
+        surface.style.zoom = 'var(--cms-page-zoom, 1)';
+        // The line of the file is half a point; what is drawn wider than that comes off the space below the row.
+        const line = cellLinesStyle('top:4:000000:single right:0 bottom:0 left:0');
+        surface.innerHTML = `<div style="${line}; height: 20px; margin-bottom: calc(10px - ${drawnLine(0.5)})"></div>`.repeat(10)
+            + '<div style="height: 1px"></div>';
+        const height = (): number => surface.getBoundingClientRect().height;
+        const full = height();
+        // Not at 200%: there a line is as wide as at 100%, and the control would show nothing.
+        for (const zoom of [0.32, 0.5, 1.31, 1.673]) {
+            host.style.setProperty('--cms-page-zoom', String(zoom));
+            // The control: with the zoom alone at 1 the ten rows add up to another height.
+            surface.style.zoom = '1';
+            expect(Math.abs(height() - full), `the zoom alone, shown at ${zoom}`).toBeGreaterThan(1);
+            surface.style.zoom = 'var(--cms-page-zoom, 1)';
+            expect(atFullSize(surface, zoom, height), `measured at ${zoom}`).toBeCloseTo(full, 1);
+            expect(getComputedStyle(surface).getPropertyValue('--cms-page-zoom').trim(), 'and put back').toBe(String(zoom));
+        }
+        host.remove();
     });
 
     it('puts the zoom it was shown at back, and an inline zoom too', () => {
