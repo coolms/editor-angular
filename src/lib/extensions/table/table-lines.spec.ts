@@ -109,6 +109,32 @@ describe("a table from a file: its cells' lines, margins and spacing", () => {
             expect([getComputedStyle(own).paddingTop, getComputedStyle(own).paddingLeft]).toEqual(['4px', '10px']);
         });
 
+        it('draws the lines of a table from a file outside the room its cells give the text and the height its rows state, as Word does', async () => {
+            const table = (eighths: number): string => `<table data-border-eighths="${eighths}"><tbody>`
+                + '<tr data-height="36"><td colwidth="150" data-lines="L"><p>a</p></td><td colwidth="150" data-lines="L"><p>b</p></td></tr>'.repeat(3)
+                    .replaceAll('L', ['top', 'right', 'bottom', 'left'].map((side) => eighths === 0 ? `${side}:0` : `${side}:${eighths}:000000:single`).join(' '))
+                + '</tbody></table>';
+            const scale = (): number => cells()[0].getBoundingClientRect().width / cells()[0].offsetWidth;
+            const steps = (): number[] => {
+                const tops = [...(fixture.nativeElement as HTMLElement).querySelectorAll('tr')].map((row) => row.getBoundingClientRect().top / scale());
+                return tops.slice(1).map((y, i) => y - tops[i]);
+            };
+            for (const eighths of [4, 12]) {
+                const [cell] = await mountWith(table(eighths));
+                const line = Math.max(1, eighths / 6);
+                // 5.4 pt is 7.2px: half the line that is drawn comes off it, so the text has the cell's width less two margins.
+                expect(Number.parseFloat(getComputedStyle(cell).paddingLeft), `${eighths} at the left`).toBeCloseTo(7.2 - line / 2, 1);
+                expect(Number.parseFloat(getComputedStyle(cell).paddingRight), `${eighths} at the right`).toBeCloseTo(7.2 - line / 2, 1);
+                // 36 pt is 48px, more than its text needs, and the line on top of it.
+                for (const step of steps()) expect(Math.abs(step - 48 - eighths / 6), `${eighths} from row to row: ${step}`).toBeLessThan(0.35);
+                expect((fixture.componentInstance as unknown as { tiptap: Editor }).tiptap.getHTML()).toContain('data-height="36"');
+            }
+            // The same table without a line: nothing is added and nothing is taken.
+            const [bare] = await mountWith(table(0).replace('data-border-eighths="0"', 'data-width-twips="4500"'));
+            expect(getComputedStyle(bare).paddingLeft).toBe('7.2px');
+            for (const step of steps()) expect(Math.abs(step - 48), `no line: ${step}`).toBeLessThan(0.35);
+        });
+
         it('keeps the guide lines on a table from a file with no line at all, and a table written here as it was', async () => {
             const [bare] = await mountWith('<table data-border-eighths="0"><tbody><tr><td data-lines="top:0 right:0 bottom:0 left:0"><p>x</p></td></tr></tbody></table>');
             expect(getComputedStyle(bare).borderTopStyle).toBe('dashed');

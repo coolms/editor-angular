@@ -2,6 +2,7 @@ import { TableRow } from '@tiptap/extension-table-row';
 import { Plugin } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import type { Node as PmNode } from '@tiptap/pm/model';
+import { rulesAboveRows } from './table-from-file';
 
 /**
  * A table row that can carry a height.
@@ -35,16 +36,20 @@ export const REPEAT_HEADER_ATTRIBUTE = 'data-repeat-header';
  * the layout engine counts it (see flow-blocks). Without it the engine counted a dessert.docx row at 24px while the
  * browser drew it at 19.7px, every table came out short, and what was anchored below it rode up.
  *
+ * In a table from a file the line above the row comes on top of the height the row states, as in Word: the browser draws
+ * the line inside the height it is given. The attribute keeps what the file states.
+ *
  * A decoration and not the rendered attribute, so the drawing never reaches the saved HTML: a CSS height on a table
  * row is a floor, and text taller than it still makes the row taller.
  */
 export function rowHeightDecorations(doc: PmNode): DecorationSet {
     const drawn: Decoration[] = [];
-    doc.descendants((node, pos) => {
+    doc.descendants((node, pos, parent, index) => {
         if (node.type.name !== 'tableRow') return !node.isTextblock;
         const height = node.attrs['height'];
         if (typeof height === 'number' && height > 0) {
-            drawn.push(Decoration.node(pos, pos + node.nodeSize, { style: `height: ${height}pt` }));
+            const rule = parent?.type.name === 'table' ? rulesAboveRows(parent)[index] ?? 0 : 0;
+            drawn.push(Decoration.node(pos, pos + node.nodeSize, { style: `height: ${height + rule}pt` }));
         }
         return true;
     });

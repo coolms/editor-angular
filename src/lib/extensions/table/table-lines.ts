@@ -8,6 +8,13 @@ const KINDS: Readonly<Record<string, string>> = {
     dashed: 'dashed', dashSmallGap: 'dashed', dotted: 'dotted', double: 'double',
 };
 
+/** The widths of a cell's four lines in eighths of a point, or null where the value does not state all four. */
+export function cellLineEighths(value: string): Record<typeof SIDES[number], number> | null {
+    if (cellLinesStyle(value) === null) return null;
+    const [top, right, bottom, left] = value.trim().split(/\s+/).map((part) => Number(part.split(':')[1]));
+    return { top, right, bottom, left };
+}
+
 /**
  * The style that draws a cell's lines, or null where the value does not state all four. A side without a line says
  * `none`, which gives way to the neighbour's line where two cells share a border. Widths are in eighths of a point.

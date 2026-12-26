@@ -11,6 +11,10 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **The lines of a table from a Word file take no room from its cells**: a row is as high as the file states and its line
+  comes on top, as in Word, and half a line no longer comes off the text at the sides, as in OnlyOffice. Rows were half a
+  point low, so what stands below a long table rode up, and a word that just fits its cell went to a second line. What a
+  row states is saved as it came.
 - **Text no longer runs down the narrow gap between two floating tables of a Word file**, letter under letter: a line
   gets one inch there or goes below the tables, as in Word. A heading over two tables stays over them at every zoom,
   also where its line spacing reaches into them; the browser put it beside or below them.

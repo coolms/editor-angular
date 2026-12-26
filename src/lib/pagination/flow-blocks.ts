@@ -4,6 +4,7 @@ import type {
 } from '@coolms/document-engine';
 import { flowFloatOf, readTableFloat, type FloatPage, type TableFloat } from '../extensions/table/table-float';
 import { tableWidthPx } from '../extensions/table/table-float-plugin';
+import { rulesAboveRows } from '../extensions/table/table-from-file';
 
 import { PAGE_BREAK_NODE_NAME } from '../extensions/page-break/page-break-node';
 import { PAGE_FIELD_NODE_NAME } from '../extensions/page-field/page-field-node';
@@ -731,6 +732,7 @@ function readTable(node: ProseMirrorNode, offset: number, options: Reading): Flo
     // Grid column => the last row a cell merged down from above still covers there. A row below such a cell holds one
     // cell fewer, and its cells stand in the columns after the covered one (the engine draws the place-holder).
     const coveredUntil = new Map<number, number>();
+    const rules = rulesAboveRows(node);
     let rowIndex = -1;
 
     node.forEach((rowNode, rowOffset) => {
@@ -798,7 +800,11 @@ function readTable(node: ProseMirrorNode, offset: number, options: Reading): Flo
         // and a row that does not fit moves whole to the next page, never into the gap between them.
         const stated = 'number' === typeof attrs.height && attrs.height > 0 ? attrs.height * PX_PER_POINT : 0;
         const drawn = options.measureHeightAt(offset + 1 + rowOffset) ?? 0;
-        const height = Math.max(stated, drawn) / PX_PER_POINT;
+        // In a table from a file the browser's row holds the line above it, over what the row states (rulesAboveRows). The
+        // engine keeps room for a line itself, so the one it adds comes off here, or every line would be counted twice.
+        const rule = rules[rowIndex];
+        const height = (rule === undefined ? Math.max(stated, drawn)
+            : Math.max(0, Math.max(stated === 0 ? 0 : stated + rule * PX_PER_POINT, drawn) - options.cellBorderPx)) / PX_PER_POINT;
         rows.push({
             cells,
             //  Stated, not derived from the cells being `<th>`. The engine

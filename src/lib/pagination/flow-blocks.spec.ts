@@ -32,7 +32,7 @@ describe('flowBlocksFromDoc', () => {
             // Enough of a table to exercise the row-height seam. Named exactly
             // as the editor's nodes are, because the mapper dispatches on those
             // names and a spec that renamed them would prove nothing.
-            table: { group: 'block', content: 'tableRow+', attrs: { float: { default: null } } },
+            table: { group: 'block', content: 'tableRow+', attrs: { float: { default: null }, borderEighths: { default: null } } },
             tableRow: {
                 content: 'tableCell+',
                 attrs: { height: { default: null }, repeatHeader: { default: false } },
@@ -372,6 +372,21 @@ describe('flowBlocksFromDoc', () => {
         expect(item.rows[1]?.heightPx).toBe(40);
         // The editor draws each row whole, so the layout is told to move it whole.
         expect(item.rows.map((row) => row.cantSplit)).toEqual([true, true]);
+    });
+
+    it('counts the line above a row of a file once: over the height the row states, and once in the row the browser drew', () => {
+        const doc = schema.node('doc', null, [
+            schema.node('table', { borderEighths: 6 }, [30, 30, null].map((height) =>
+                schema.node('tableRow', { height }, [schema.node('tableCell', null, [paragraph('x')])]))),
+        ]);
+        const rows: number[] = [];
+        doc.descendants((node, pos) => { if (node.type.name === 'tableRow') rows.push(pos); });
+        // 30 pt and a line of 0.75 pt are 41px. The first row is not drawn yet, the second is drawn 61px, the third states nothing.
+        const drawn = new Map([[rows[1], 61], [rows[2], 21]]);
+        const [item] = flowBlocksFromDoc(doc, { ...options(), cellBorderPx: 1, measureHeightAt: (pos: number) => drawn.get(pos) ?? null });
+        if (undefined === item || !isFlowTable(item)) throw new Error('expected a table');
+        // The engine adds the line, one pixel, to each of these itself.
+        expect(item.rows.map((row) => row.heightPx)).toEqual([40, 60, 20]);
     });
 
     /**
