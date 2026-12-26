@@ -1,7 +1,7 @@
 import {
     gapHeightHost, lineBoxesFrom, pageContentTop, pageGapElement, repeatedHeaderElement, type PageGap,
 } from './pagination-extension';
-import type { FlowItem, PlacedLine, PlacedRow } from '@coolms/document-engine';
+import type { FlowItem, Page, PlacedLine, PlacedRow } from '@coolms/document-engine';
 import { loadPaginationEngine, resetPaginationEngine } from './engine';
 import { Editor, Extension } from '@tiptap/core';
 import Document from '@tiptap/extension-document';
@@ -281,6 +281,25 @@ describe('lineBoxesFrom, inside a table', () => {
         );
 
         expect(boxes).toEqual([{ pos: 4, heightPx: 16.5 }]);
+    });
+
+    /** A floating table is no item of the flow: it rides with its paragraph, and its rows with the page's floats. */
+    it('reaches the paragraphs of floating tables, each on its own page and in the order of the text', () => {
+        const floating = (at: number): unknown => ({ table: table([block(at)]) });
+        const paragraph = (at: number, ...floats: unknown[]): FlowItem => ({ spans: [], at, floats } as unknown as FlowItem);
+        const placed = (heightPx: number): Page['floats'][number] => ({ rows: [row([{ lines: [line(0, heightPx)] }])] } as unknown as Page['floats'][number]);
+
+        const boxes = lineBoxesFrom(
+            [paragraph(40, floating(5), floating(15)), table([block(45)]), paragraph(70, floating(55))],
+            [
+                { lines: [], rows: [row([{ lines: [line(0, 20)] }], { blockIndex: 1 })], floats: [placed(16.5), placed(19.25)] },
+                { lines: [], rows: [], floats: [placed(21)] },
+            ],
+        );
+
+        expect(boxes).toEqual([
+            { pos: 44, heightPx: 20 }, { pos: 4, heightPx: 16.5 }, { pos: 14, heightPx: 19.25 }, { pos: 54, heightPx: 21 },
+        ]);
     });
 
     it('takes the tallest line of a cell paragraph', () => {

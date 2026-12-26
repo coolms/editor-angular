@@ -389,6 +389,21 @@ describe('flowBlocksFromDoc', () => {
         expect(item.rows.map((row) => row.heightPx)).toEqual([40, 60, 20]);
     });
 
+    it('counts a line of a file as wide as the file says, and a line of a table written here as it is drawn', () => {
+        const linesOf = (borderEighths: number | null): [number | undefined, number | undefined, number | undefined, number | undefined] => {
+            const doc = schema.node('doc', null, [schema.node('table', { borderEighths }, [36, null].map((height) =>
+                schema.node('tableRow', { height }, [schema.node('tableCell', null, [paragraph('x')])])))]);
+            const [item] = flowBlocksFromDoc(doc, { ...options(), cellBorderPx: 1, measureHeightAt: () => null });
+            if (undefined === item || !isFlowTable(item)) throw new Error('expected a table');
+
+            return [item.borders?.top?.widthPx, item.borders?.insideH?.widthPx, item.borders?.insideV?.widthPx, item.rows[0].heightPx];
+        };
+        // 3 pt is 4px, a line of 0.375 pt half a pixel, which the browser draws as a whole one; what the row states stays as it is.
+        expect(linesOf(24)).toEqual([4, 4, 1, 48]);
+        expect(linesOf(3)).toEqual([0.5, 0.5, 1, 48]);
+        expect(linesOf(null)).toEqual([1, 1, 1, 48]);
+    });
+
     /**
      *  The engine falls back to deriving "this row repeats" from its cells
      * being header cells -- a guess that disagreed with the `.docx`, which

@@ -733,6 +733,9 @@ function readTable(node: ProseMirrorNode, offset: number, options: Reading): Flo
     // cell fewer, and its cells stand in the columns after the covered one (the engine draws the place-holder).
     const coveredUntil = new Map<number, number>();
     const rules = rulesAboveRows(node);
+    // The room of a line between two rows: in a table from a file as wide as the file says, which the browser may draw
+    // wider (never thinner than a pixel). Where its lines differ, the thinnest: a row says what it needs over that.
+    const betweenRowsPx = rules.length === 0 ? options.cellBorderPx : Math.min(...rules) * PX_PER_POINT;
     let rowIndex = -1;
 
     node.forEach((rowNode, rowOffset) => {
@@ -804,7 +807,7 @@ function readTable(node: ProseMirrorNode, offset: number, options: Reading): Flo
         // engine keeps room for a line itself, so the one it adds comes off here, or every line would be counted twice.
         const rule = rules[rowIndex];
         const height = (rule === undefined ? Math.max(stated, drawn)
-            : Math.max(0, Math.max(stated === 0 ? 0 : stated + rule * PX_PER_POINT, drawn) - options.cellBorderPx)) / PX_PER_POINT;
+            : Math.max(0, Math.max(stated === 0 ? 0 : stated + rule * PX_PER_POINT, drawn) - betweenRowsPx)) / PX_PER_POINT;
         rows.push({
             cells,
             //  Stated, not derived from the cells being `<th>`. The engine
@@ -837,13 +840,14 @@ function readTable(node: ProseMirrorNode, offset: number, options: Reading): Flo
         style: options.cellBorderStyle,
         colorHex: options.cellBorderColorHex,
     };
+    const across: BorderSide = { ...rule, widthPx: betweenRowsPx };
 
     return {
         rows,
         columnWidthsPx: shareOut(declared, columnCount(rows), options.contentWidthPx),
         cellPaddingPx: options.cellPaddingPx,
         ...(0 < options.cellBorderPx
-            ? { borders: { top: rule, bottom: rule, left: rule, right: rule, insideH: rule, insideV: rule } }
+            ? { borders: { top: across, bottom: across, left: rule, right: rule, insideH: across, insideV: rule } }
             : {}),
         at: offset + 1,
     };

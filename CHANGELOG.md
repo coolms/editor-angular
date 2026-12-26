@@ -11,6 +11,10 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **A row of a table from a Word file is as tall as its text and the line the file states.** The browser draws a
+  line in whole pixels of the screen: half a point took 0.75 pt at 100%, 0.45 pt at 167% and 2.35 pt at 32%, so a table was
+  as tall as the zoom made it and what stands below it moved. And the lines of a floating table took the browser's rounded
+  height, not the one the layout counted.
 - **The lines of a table from a Word file take no room from its cells**: a row is as high as the file states and its line
   comes on top, as in Word, and half a line no longer comes off the text at the sides, as in OnlyOffice. Rows were half a
   point low, so what stands below a long table rode up, and a word that just fits its cell went to a second line. What a

@@ -2366,6 +2366,8 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
 
     private fitSheet(): void {
         const host = this.host.nativeElement;
+        // The lines of a table are drawn in whole pixels of the screen: the browser's own zoom counts with the page's.
+        host.style.setProperty('--cms-screen-ratio', String(window.devicePixelRatio || 1));
         const geometry = this.pageGeometry();
         const mount = this.editorMountRef?.nativeElement;
         if (!geometry || !mount) return;

@@ -1,9 +1,10 @@
 import { lineDropPlugin } from './line-drops';
 import { tabWidthPlugin } from './tab-widths';
 import { Extension } from '@tiptap/core';
-import type { FlowItem, PlacedLine, PlacedRow } from '@coolms/document-engine';
+import type { FlowItem, FlowTable, Page, PlacedLine, PlacedRow } from '@coolms/document-engine';
 
 import { paginationEngine } from './engine';
+import { floatsOfPages } from './flow-blocks';
 import { Plugin, PluginKey } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 
@@ -116,6 +117,10 @@ export const lineBoxKey = new PluginKey<LineBox[]>('coolmsLineBoxes');
  * skipped: losing a box costs a fraction of a pixel, and putting one
  * paragraph's height on another would move text.
  *
+ *  A floating table is no item of the flow: it rides with its paragraph, and its placed rows on the page's floats. It
+ * is reached there, in the order of the text (`floatsOfPages`). Without that its lines took the browser's own `normal`,
+ * whole pixels, and a row of it was not as tall as the same row of a table in the text.
+ *
  *  A table nested inside a cell is still not reached. `PlacedCell.rows`
  * holds it, and the recursion is one more level than this needs today.
  *
@@ -143,6 +148,7 @@ export function lineBoxesFrom(
     pages: readonly {
         readonly lines: readonly PlacedLine[];
         readonly rows?: readonly PlacedRow[];
+        readonly floats?: Page['floats'];
     }[],
 ): LineBox[] {
     // The engine is an optional peer, loaded on demand. Null cannot happen on
@@ -194,14 +200,14 @@ export function lineBoxesFrom(
     // silently shifted would put one paragraph's line height on another's. When
     // the counts disagree the row is skipped, which loses a box; assigning the
     // wrong one would lose the text.
-    for (const page of pages) {
-        for (const row of page.rows ?? []) {
+    const boxRows = (rows: readonly PlacedRow[], tableOf: (row: PlacedRow) => FlowTable | undefined): void => {
+        for (const row of rows) {
             // A repeated header is the SAME source row drawn again. Its blocks
             // already have their box from the row itself.
             if (row.repeated) continue;
 
-            const table = items[row.blockIndex];
-            if (undefined === table || !isFlowTable(table)) continue;
+            const table = tableOf(row);
+            if (undefined === table) continue;
 
             const sourceRow = table.rows[row.rowIndex];
             if (undefined === sourceRow || sourceRow.cells.length !== row.cells.length) continue;
@@ -228,7 +234,18 @@ export function lineBoxesFrom(
                 }
             });
         }
-    }
+    };
+    const inTheText = (row: PlacedRow): FlowTable | undefined => {
+        const item = items[row.blockIndex];
+
+        return undefined === item || !isFlowTable(item) ? undefined : item;
+    };
+    for (const page of pages) boxRows(page.rows ?? [], inTheText);
+
+    const floating = pages.map((page) => ({ floats: page.floats ?? [] }));
+    floatsOfPages(items, floating).forEach((tables, index) => {
+        floating[index]?.floats.forEach((float, at) => { boxRows(float.rows ?? [], () => tables[at]?.table); });
+    });
 
     return boxes;
 }

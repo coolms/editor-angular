@@ -2,7 +2,7 @@ import type { Node as PmNode } from '@tiptap/pm/model';
 import { Plugin } from '@tiptap/pm/state';
 import { Decoration, DecorationSet } from '@tiptap/pm/view';
 import { paragraphSpacing, spacingLook } from '../paragraph-format/paragraph-spacing';
-import { cellLineEighths, cellLinesStyle } from './table-lines';
+import { cellLineEighths, cellLinesStyle, drawnLine } from './table-lines';
 import { readOwnLines, SIDES, type OwnLine, type Side } from './cell-borders';
 
 /** Word's cell margins where the file says nothing: none above and below, 108 twips (0.19 cm) at the sides. */
@@ -79,7 +79,19 @@ function sidePadding(table: PmNode, row: PmNode, index: number, side: 'left' | '
     const beside = side === 'left' ? index - 1 : index + 1;
     const line = Math.max(linePt(table, row.child(index), side),
         beside < 0 || beside >= row.childCount ? 0 : linePt(table, row.child(beside), side === 'left' ? 'right' : 'left'));
-    return line > 0 ? `max(0pt, ${marginPt}pt - max(1px, ${line}pt) / 2)` : `${marginPt}pt`;
+    return line > 0 ? `max(0pt, ${marginPt}pt - ${drawnLine(line)} / 2)` : `${marginPt}pt`;
+}
+
+/**
+ * What comes off the space below the last paragraph of a cell: half of what the lines above and below its row are drawn
+ * wider than the file says, less than nothing where they are drawn thinner. The browser makes a row as tall as its text
+ * and the lines it draws, Word as its text and the lines of the file: seven points between two zooms in a table of 23 rows.
+ */
+function lessBelow(table: PmNode, rowIndex: number, cell: PmNode): string | null {
+    const above = rulesAboveRows(table);
+    const lines = [above[rowIndex] ?? 0, above[rowIndex + 1] ?? linePt(table, cell, 'bottom')].filter((line) => line > 0);
+
+    return lines.length === 0 ? null : `(${lines.map((line) => `${drawnLine(line)} - ${line}pt`).join(' + ')}) / 2`;
 }
 
 /**
@@ -108,6 +120,15 @@ export function tableFromFilePlugin(): Plugin {
                     const unstated = eighths > 0 ? `border: max(1px, ${eighths / 8}pt) solid ${colour}` : 'border: none';
                     let lined = eighths > 0;
                     table.descendants((n) => { if (drawsALine(n.attrs['lines']) || drawsAnOwnLine(n.attrs['cellLines'])) lined = true; return !lined; });
+                    // The last paragraph of each cell, by its position, and what its space below is drawn less by.
+                    const lastOfCells = new Map<number, string>();
+                    if (lined) {
+                        table.forEach((row, rowOffset, rowIndex) => row.forEach((cell, cellOffset) => {
+                            const less = lessBelow(table, rowIndex, cell);
+                            const end = tablePos + 1 + rowOffset + 1 + cellOffset + cell.nodeSize - 1;
+                            if (less !== null && cell.lastChild !== null) lastOfCells.set(end - cell.lastChild.nodeSize, less);
+                        }));
+                    }
                     table.descendants((node, pos, parent, index) => {
                         const at = tablePos + 1 + pos;
                         if (node.type.name === 'tableCell' || node.type.name === 'tableHeader') {
@@ -126,7 +147,10 @@ export function tableFromFilePlugin(): Plugin {
                             return true;
                         }
                         if (node.type.name === 'paragraph' && parent !== null && (parent.type.name === 'tableCell' || parent.type.name === 'tableHeader')) {
-                            const look = spacingLook(paragraphSpacing(node));
+                            const spacing = paragraphSpacing(node);
+                            const less = lastOfCells.get(at);
+                            const look = spacingLook(spacing, spacing?.after === undefined || less === undefined
+                                ? [] : [`margin-bottom: calc(${spacing.after / 20}pt - ${less})`]);
                             if (look !== null) drawn.push(Decoration.node(at, at + node.nodeSize, look));
                             return false;
                         }
