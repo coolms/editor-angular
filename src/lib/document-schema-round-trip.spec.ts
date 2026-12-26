@@ -504,12 +504,12 @@ describe('underline named by a profile', () => {
     const tiptapOf = (fixture: ComponentFixture<CoolmsEditorComponent>): Editor | undefined =>
         (fixture.componentInstance as unknown as { tiptap: Editor | undefined }).tiptap;
 
-    async function mount(preserve: boolean, readOnly = false): Promise<{ fixture: ComponentFixture<CoolmsEditorComponent>; editor: Editor }> {
+    async function mount(preserve: boolean, readOnly = false, html = '<p>Hello</p>'): Promise<{ fixture: ComponentFixture<CoolmsEditorComponent>; editor: Editor }> {
         const fixture = TestBed.createComponent(CoolmsEditorComponent);
         fixture.componentRef.setInput('profile', 'mail');
         fixture.componentRef.setInput('preserveDocumentFormatting', preserve);
         fixture.componentRef.setInput('readOnly', readOnly);
-        fixture.componentInstance.content.set('<p>Hello</p>');
+        fixture.componentInstance.content.set(html);
         fixture.detectChanges();
         await fixture.whenStable();
         for (let i = 0; i < 50 && tiptapOf(fixture) === undefined; i++) {
@@ -554,6 +554,30 @@ describe('underline named by a profile', () => {
         expect(drawn()).toEqual(['III', 'IV']);
         expect(heard).toEqual(['1 2', 'III IV']);
         expect(fixture.componentInstance.content(), 'nothing of it is saved').toBe(saved);
+        fixture.destroy();
+    });
+
+    it('several spaces in a row, between runs and at an end, and a tab stay in a document through an edit', async () => {
+        const wide = ' '.repeat(44);
+        const cell = '<table><tbody><tr><td><p>1  2\t3 </p></td></tr></tbody></table>';
+        const { fixture, editor } = await mount(true, false, `<p>One${wide}<strong>  two</strong> </p>${cell}`);
+        expect(editor.getText({ blockSeparator: '|' })).toBe(`One${wide}  two |1  2\t3 `);
+        editor.commands.insertContentAt(1, 'x');
+        await fixture.whenStable();
+        const saved = new DOMParser().parseFromString(fixture.componentInstance.content(), 'text/html');
+        expect([...saved.querySelectorAll('p')].map(p => p.textContent)).toEqual([`xOne${wide}  two `, '1  2\t3 ']);
+        fixture.destroy();
+    });
+
+    it('line breaks between the tags of a document make no text and no paragraph of their own', async () => {
+        const { fixture, editor } = await mount(true, false, '<p>One</p>\n  <p>two</p>\n');
+        expect(editor.getHTML()).toBe('<p>One</p><p>two</p>');
+        fixture.destroy();
+    });
+
+    it('a page is read as HTML reads it, several spaces as one', async () => {
+        const { fixture, editor } = await mount(false, false, '<p>One    two</p>');
+        expect(editor.getText()).toBe('One two');
         fixture.destroy();
     });
 

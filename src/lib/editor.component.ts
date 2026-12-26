@@ -48,10 +48,12 @@ import { uniqueByName } from './registry/unique-by-name';
 import type { BorderStyle, FontCatalogue } from '@coolms/document-engine';
 import { faceIsLoaded, loadDocumentFonts, loadFontManifest } from './pagination/document-fonts';
 import { defaultTabPx, parseTabTokens } from './pagination/tab-stops';
+import { lineDropKey } from './pagination/line-drops';
 import { tabWidthKey, tabWidthsFrom } from './pagination/tab-widths';
 import { tableFloatPageKey } from './extensions/table/table-float-plugin';
 import {
-    drawnHeightPx, floatDrawing, floatPushPx, pageAnchoredDownPx, sharedRoom, textAnchoredDownPx, type FloatOnPage, type FloatPage,
+    drawnHeightPx, floatDrawing, floatPushPx, pageAnchoredDownPx, sharedRoom, textAnchoredDownPx, textBand, type FloatOnPage,
+    type FloatPage, type LineOnPage, type TextBand,
 } from './extensions/table/table-float';
 import { floatTableAt, floatsOfPages, flowBlocksFromDoc, fontFamiliesIn, pageOpensAt, rowPositionOf, type BlockBox, type TabSource } from './pagination/flow-blocks';
 import { atFullSize } from './pagination/measure-at-full-size';
@@ -829,6 +831,12 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
         .ProseMirror .cms-tab--hyphen { background: linear-gradient(90deg, currentColor 55%, transparent 55%) 0 70% / 0.5em 0.06em repeat-x; }
         .ProseMirror .cms-tab--underscore { background: linear-gradient(currentColor, currentColor) 0 95% / 100% 0.06em no-repeat; }
         .ProseMirror .cms-tab--heavy { background: linear-gradient(currentColor, currentColor) 0 95% / 100% 0.12em no-repeat; }
+        /* The room above a line the layout moved below two floating tables. */
+        .ProseMirror .cms-line-drop {
+            display: block;
+            pointer-events: none;
+            user-select: none;
+        }
         /* Every DESCENDANT, though inheritance would carry it anyway: a bold
          * run is a span inside a strong, and stating it once here is cheaper to
          * read than a rule that relies on the cascade to reach the inner one. */
@@ -2487,7 +2495,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         // which is what "optional" is supposed to mean.
         const engine = paginationEngine();
         if (!engine) { this.requestPaginationEngine(); return; }
-        const { isFlowTable, paginateFlow } = engine;
+        const { isFlowTable, paginateFlow, MIN_LINE_ROOM_PX } = engine;
 
         const pagePx  = this.cssLengthToPx(geometry.height);
         const widthPx = this.cssLengthToPx(geometry.width);
@@ -2593,7 +2601,12 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             // the CSS number. `--cms-doc-line` above is the same face's
             // `naturalLineHeight()`, so nothing about what the browser DRAWS
             // changes here; only what the engine is told.
-            { fonts, base: { fontFamily: DOCUMENT_FONT_FAMILY, fontSizePx: sizePx } },
+            {
+                fonts,
+                base: { fontFamily: DOCUMENT_FONT_FAMILY, fontSizePx: sizePx },
+                // No line in a strip between two floating tables narrower than this; the lines it moves are drawn moved.
+                minLineRoomPx: MIN_LINE_ROOM_PX,
+            },
         );
 
         // The rows the engine repeated, as the markup of the rows they copy.
@@ -2658,6 +2671,12 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         // its own offset, kept below the page's top margin as the engine keeps it.
         const downPx: Record<number, number> = {};
         const placedFloats: FloatOnPage[] = [];
+        const bands: Record<number, TextBand> = {};
+        const linesOf = pagination.pages.map((page) => page.lines.map((line): LineOnPage => {
+            const topPx = line.yPx + (line.dropPx ?? 0);
+            const endPx = line.yPx + line.heightPx;
+            return { topPx, lettersEndPx: Math.min(endPx, topPx + (line.lettersPx ?? Infinity)), endPx };
+        }));
         items.forEach((item, index) => {
             const floats = isFlowTable(item) ? [] : item.floats ?? [];
             if (floats.length === 0) return;
@@ -2679,9 +2698,12 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                     footPx: first.yPx + downPx[from.offset] + placed.heightPx + placed.marginBottomPx,
                     apart: from.float.overlapNever,
                 });
+                const topPx = first.yPx + downPx[from.offset];
+                const band = textBand(topPx - placed.marginTopPx, topPx + placed.heightPx + placed.marginBottomPx, linesOf[page] ?? []);
+                if (band !== null) bands[from.offset] = band;
             }
         });
-        const drawnFloatPage = { ...floatPage, downPx, boxes: sharedRoom(placedFloats) };
+        const drawnFloatPage = { ...floatPage, downPx, boxes: sharedRoom(placedFloats), bands };
 
         // Meta only: the document does not change, so this neither enters the
         // undo history nor re-triggers onUpdate.
@@ -2693,6 +2715,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                 .setMeta(paginationKey, gaps)
                 .setMeta(lineBoxKey, lineBoxesFrom(items, pagination.pages))
                 .setMeta(tabWidthKey, tabWidthsFrom(items, pagination.pages))
+                .setMeta(lineDropKey, pagination.lineDrops)
                 .setMeta(tableFloatPageKey, drawnFloatPage)
                 .setMeta('addToHistory', false),
         );
@@ -3633,6 +3656,8 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             // never replaced by an always-on default of the same name.
             extensions: uniqueByName([...tiptapUnits, ...uxUnits]),
             content:    initialContent,
+            // A document's spaces are its own: several in a row, one at the end. A page is read as HTML reads it.
+            parseOptions: { preserveWhitespace: this.preserveDocumentFormatting() },
             editable:   !untracked(() => this.readOnly()),
             onUpdate:   ({ editor }: { editor: Editor }) => {
                 const html = editor.getHTML();

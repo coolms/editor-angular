@@ -1,3 +1,4 @@
+import { lineDropPlugin } from './line-drops';
 import { tabWidthPlugin } from './tab-widths';
 import { Extension } from '@tiptap/core';
 import type { FlowItem, PlacedLine, PlacedRow } from '@coolms/document-engine';
@@ -157,8 +158,10 @@ export function lineBoxesFrom(
     for (const page of pages) {
         for (const placed of page.lines) {
             const seen = tallest.get(placed.paragraphIndex) ?? 0;
-            if (placed.heightPx > seen) {
-                tallest.set(placed.paragraphIndex, placed.heightPx);
+            // The room above a line moved below two floats is drawn by itself (line-drops), not as line height.
+            const heightPx = placed.heightPx - (placed.dropPx ?? 0);
+            if (heightPx > seen) {
+                tallest.set(placed.paragraphIndex, heightPx);
             }
         }
     }
@@ -297,6 +300,7 @@ export function createPagination(): Extension {
                     },
                 }),
                 tabWidthPlugin(),
+                lineDropPlugin(),
                 new Plugin<LineBox[]>({
                     key: lineBoxKey,
                     state: {
