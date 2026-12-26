@@ -1,12 +1,15 @@
 import { vi } from 'vitest';
 import { userEvent } from 'vitest/browser';
 import { Component } from '@angular/core';
+import { By } from '@angular/platform-browser';
+import type { Editor } from '@tiptap/core';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { CoolmsEditorComponent } from './editor.component';
 import { EDITOR_MANIFEST_PROVIDER, type EditorToolbarNodeManifest } from './editor.types';
 import { provideCoolmsEditor } from './providers/provide-coolms-editor';
+import { EditorActionRegistry } from './registry/editor-action-registry';
 
 @Component({
     standalone: true,
@@ -19,12 +22,12 @@ class OwnerComponent {}
 
 /** The document editor as wide as a phone: one row of tools with a menu, and two fingers that scale the sheet alone. */
 describe('the document editor on a phone', () => {
-    const node = (id: string, icon: string): EditorToolbarNodeManifest => ({
-        id, group: id.split(':')[0], priority: 10, icon, label: id, actionType: 'tiptap.toggleMark', actionParams: { mark: 'bold' }, extensions: ['bold'], stateKeys: [],
+    const node = (id: string, icon: string, actionType = 'tiptap.toggleMark'): EditorToolbarNodeManifest => ({
+        id, group: id.split(':')[0], priority: 10, icon, label: id, actionType, actionParams: { mark: 'bold' }, extensions: ['bold'], stateKeys: [],
     });
     const NODES = [
         ...['bold', 'italic', 'underline', 'link', 'strike', 'superscript', 'subscript', 'alignLeft', 'alignCenter', 'alignRight'].map(n => node('format:' + n, 'bi-type-bold')),
-        ...['h1', 'h2', 'h3', 'bulletList', 'orderedList', 'table', 'footnote'].map(n => node('block:' + n, 'bi-type-h1')),
+        ...['h1', 'h2', 'h3', 'bulletList', 'orderedList', 'table', 'footnote'].map(n => node('block:' + n, 'bi-type-h1', n === 'table' ? 'table.insert' : undefined)),
     ];
     let frame: HTMLElement;
 
@@ -72,41 +75,126 @@ describe('the document editor on a phone', () => {
         await settle(fixture);
         const bar = within('.cms-editor__statusbar')[0];
         const button = bar.querySelector<HTMLElement>('#owners')!.getBoundingClientRect();
-        const zoom = bar.querySelector<HTMLElement>('.cms-editor__zoom')!.getBoundingClientRect();
+        const zoom = bar.querySelector<HTMLElement>('.cms-editor-statusbar__zoom')!.getBoundingClientRect();
         expect(button.right).toBeLessThanOrEqual(zoom.left);
         expect(zoom.left - button.right).toBeLessThan(20);
         expect(bar.getBoundingClientRect().right - zoom.right, 'the zoom stays at the end').toBeLessThan(20);
     });
 
+    /** The tools a person sees in the row; one the row has no room for keeps its place out of sight. */
+    const shown = (root: ParentNode): HTMLElement[] => [...root.querySelectorAll<HTMLElement>('.cms-toolbar-row__entry:not([inert]) .cms-editor__btn')];
+    const more = (): HTMLElement => within('.cms-editor__toolbar [data-test="cms-toolbar-row-more"]')[0];
+    const menu = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-test="cms-toolbar-row-menu"]');
+
     it('draws one row inside the screen, and every other tool in the menu at its end', async () => {
         const fixture = await mount(360);
         const toolbar = within('.cms-editor__toolbar')[0];
         expect(toolbar.offsetHeight).toBeLessThan(56);
-        for (const button of toolbar.querySelectorAll('.cms-editor__btn')) {
+        for (const button of shown(toolbar)) {
             const box = button.getBoundingClientRect();
             expect(box.width, 'a finger hits it').toBeGreaterThanOrEqual(40);
             expect(box.right).toBeLessThanOrEqual(360);
         }
-        const inRow = labels(toolbar).filter(l => l !== 'More formatting');
-        expect(inRow.slice(0, 3)).toEqual(['format:bold', 'format:italic', 'format:underline']);
+        const inRow = shown(toolbar).map(b => b.getAttribute('aria-label') ?? '');
+        expect(inRow.slice(0, 5)).toEqual(['format:bold', 'format:italic', 'format:underline', 'Undo', 'Redo']);
 
-        toolbar.querySelector<HTMLElement>('[data-test="cms-editor-more"]')!.click();
+        more().click();
         await settle(fixture);
-        const panel = document.querySelector<HTMLElement>('[data-test="cms-editor-more-panel"]')!;
-        expect([...inRow, ...labels(panel).filter(l => l !== 'Clear font')].sort()).toEqual(NODES.map(n => n.id).sort());
-        expect(panel.querySelector('.cms-editor__font')).not.toBeNull();
+        const panel = menu()!;
+        expect([...inRow, ...labels(panel)].filter(l => l !== 'Clear font').sort()).toEqual([...NODES.map(n => n.id), 'Undo', 'Redo'].sort());
+        expect(panel.querySelector('[aria-label="Font family"]')).not.toBeNull();
+        expect(panel.querySelector('.cms-editor__btn')!.getBoundingClientRect().width).toBeGreaterThanOrEqual(40);
         const box = panel.getBoundingClientRect();
         expect(box.left >= 0 && box.right <= window.innerWidth, `${box.left} to ${box.right}`).toBe(true);
 
         panel.querySelector<HTMLElement>('.cms-editor__btn')!.click();
         await settle(fixture);
-        expect(document.querySelector('[data-test="cms-editor-more-panel"]')).toBeNull();
+        expect(menu(), 'it stays for the next tool').not.toBeNull();
     });
 
-    it('a wide editor keeps the whole toolbar and has no such menu', async () => {
+    it('a tool that opens something of its own closes the menu and hangs from its button', async () => {
+        const fixture = await mount(360);
+        const anchors: unknown[] = [];
+        vi.spyOn(TestBed.inject(EditorActionRegistry), 'dispatch').mockImplementation((_type, _params, ctx) => { anchors.push(ctx.anchor); return Promise.resolve(); });
+        const press = async (label: string): Promise<void> => {
+            menu()!.querySelector<HTMLElement>(`[aria-label="${label}"]`)!.click();
+            await settle(fixture);
+        };
+        more().click();
+        await settle(fixture);
+        await press('format:strike');
+        expect(menu()).not.toBeNull();
+        await press('block:table');
+        expect(menu()).toBeNull();
+        expect(anchors).toEqual([more(), more()]);
+        const bold = shown(within('.cms-editor__toolbar')[0])[0];
+        bold.click();
+        expect(anchors[2], 'in the row it hangs from itself').toBe(bold);
+    });
+
+    it('a wide editor has one row too, a document\'s tools as in Word', async () => {
         await mount(1100);
-        expect(within('[data-test="cms-editor-more"]')).toEqual([]);
-        expect(labels(within('.cms-editor__toolbar')[0]).filter(l => l !== 'Clear font').length).toBe(NODES.length);
+        const toolbar = within('.cms-editor__toolbar')[0];
+        expect(toolbar.offsetHeight).toBeLessThan(56);
+        expect(shown(toolbar).slice(0, 4).map(b => b.getAttribute('aria-label'))).toEqual(['Undo', 'Redo', 'format:bold', 'format:italic']);
+        expect(new Set(labels(toolbar)).size).toBe(NODES.length + 3);
+        expect(within('.cms-editor__toolbar .cms-toolbar-row__entry:not([inert]) [aria-label="Font family"]').length).toBe(1);
+    });
+
+    it('takes a step back and again from the row, and offers neither where there is none', async () => {
+        const fixture = await mount(1100);
+        const button = (way: string): HTMLButtonElement => within(`[data-test="cms-editor-${way}"]`)[0] as HTMLButtonElement;
+        const editor = (fixture.componentInstance as unknown as { tiptap: Editor }).tiptap;
+        expect([button('undo').disabled, button('redo').disabled]).toEqual([true, true]);
+        editor.commands.insertContentAt(1, 'Zero ');
+        await settle(fixture);
+        expect([button('undo').disabled, button('redo').disabled]).toEqual([false, true]);
+        button('undo').click();
+        await settle(fixture);
+        expect(editor.getText()).toContain('One');
+        expect(editor.getText()).not.toContain('Zero');
+        expect([button('undo').disabled, button('redo').disabled]).toEqual([true, false]);
+        button('redo').click();
+        await settle(fixture);
+        expect(editor.getText()).toContain('Zero One');
+    });
+
+    it('zooms from the bottom bar: a step, a named zoom, and back to the fit', async () => {
+        const fixture = await mount(1000);
+        const list = (): HTMLSelectElement => within('[data-test="cms-editor-statusbar-zoom"]')[0] as HTMLSelectElement;
+        const width = (): number => within('.ProseMirror')[0].getBoundingClientRect().width;
+        const choose = async (value: string): Promise<void> => {
+            list().value = value;
+            list().dispatchEvent(new Event('change'));
+            await settle(fixture);
+        };
+        expect(list().value).toBe('fit');
+        const fitted = width();
+        await choose('50');
+        const half = width();
+        expect(list().value).toBe('50');
+        within('[data-test="cms-editor-statusbar-zoom-in"]')[0].click();
+        await settle(fixture);
+        expect(width() / half).toBeCloseTo(1.1, 2);
+        expect(list().selectedOptions[0].textContent).toBe('55%');
+        await choose('fit');
+        expect(width()).toBeCloseTo(fitted, 0);
+        expect(within('.cms-editor__pager-label')[0].textContent?.trim()).toBe('Page 1 of 1');
+    });
+
+    it('keeps the owner\'s view under the source, which has no pages and no zoom', async () => {
+        frame.style.width = '1000px';
+        const fixture = TestBed.createComponent(OwnerComponent);
+        frame.appendChild(fixture.nativeElement as HTMLElement);
+        fixture.detectChanges();
+        await settle(fixture);
+        const editor = fixture.debugElement.query(By.directive(CoolmsEditorComponent)).componentInstance as CoolmsEditorComponent;
+        for (const source of [true, false]) {
+            editor.sourceMode.set(source);
+            await settle(fixture);
+            expect(within('#owners').length, String(source)).toBe(1);
+            expect(within('[data-test="cms-editor-statusbar"]').length, String(source)).toBe(source ? 0 : 1);
+        }
     });
 
     it('two fingers scale the sheet, the point between them stays there, and the toolbar keeps its size', async () => {
@@ -131,8 +219,8 @@ describe('the document editor on a phone', () => {
         expect(within('.cms-editor__mount')[0].style.transform).toBe('');
         expect(width() / before).toBeCloseTo(2, 1);
         expect(within('.cms-editor__toolbar')[0].getBoundingClientRect().height).toBe(toolbar.height);
-        const field = within('.cms-editor__zoom-select')[0] as HTMLSelectElement;
-        expect(Number(field.value) / 100).toBeCloseTo(before * 2 / (210 / 25.4 * 96), 1);
+        const field = within('[data-test="cms-editor-statusbar-zoom"]')[0] as HTMLSelectElement;
+        expect(Number.parseFloat(field.selectedOptions[0].textContent!) / 100).toBeCloseTo(before * 2 / (210 / 25.4 * 96), 1);
     });
 });
 

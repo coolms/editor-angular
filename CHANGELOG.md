@@ -11,6 +11,11 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **One toolbar row at every width**: what does not fit opens from "..." over the page, and nothing moves for it. A document's
+  tools stand as in Word: Undo and Redo, which are new, the style, the font, the text, then lists and the rest; a message or a
+  comment keeps its profile's order. The tools of a table and of a picture are rows of the same kind.
+- **The bottom bar is the spreadsheet editor's**: the pages at its start, the view and the zoom at its end.
+- Needs the `@coolms/core-angular` that has `cms-toolbar-row` and `cms-editor-statusbar`.
 - **A line break that goes on below the floating tables does so, and stays in the file** (`w:br` with `w:clear`, a break
   with `data-clear`): the text after it stood beside the tables, and a save made it a plain break.
 - **A line break inside a paragraph counts when pages are laid out**: the paragraph was counted one line short for each.

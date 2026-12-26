@@ -1,4 +1,5 @@
 import { ChangeDetectionStrategy, Component, InjectionToken, inject } from '@angular/core';
+import { CmsToolbarEntryDirective, CmsToolbarRowComponent } from '@coolms/core-angular';
 import type { Editor } from '@tiptap/core';
 import { NodeSelection } from '@tiptap/pm/state';
 
@@ -20,27 +21,35 @@ export function selectedPicture(editor: Editor): { pos: number; attrs: Record<st
 @Component({
     selector: 'cms-picture-tools',
     standalone: true,
+    imports: [CmsToolbarEntryDirective, CmsToolbarRowComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
     template: `
         @if (picture(); as p) {
-            <div class="pt" (mousedown)="keepSelection($event)">
-                <label class="pt__label">Width
-                    <input class="pt__number" type="number" min="1" step="1" aria-label="Picture width in points" data-test="picture-width"
-                           [value]="p.attrs['width'] ?? ''" (change)="resize('width', $any($event.target).value)" /> pt</label>
-                <label class="pt__label">Height
-                    <input class="pt__number" type="number" min="1" step="1" aria-label="Picture height in points" data-test="picture-height"
-                           [value]="p.attrs['height'] ?? ''" (change)="resize('height', $any($event.target).value)" /> pt</label>
-                <label class="pt__label">Alt text
-                    <input class="pt__text" type="text" maxlength="250" aria-label="Alt text" data-test="picture-alt"
-                           [value]="p.attrs['alt'] ?? ''" (change)="setAlt($any($event.target).value)" /></label>
-                <button type="button" class="pt__btn" title="Delete picture" aria-label="Delete picture" data-test="picture-delete" (click)="remove()">
-                    <i class="bi bi-trash" aria-hidden="true"></i>
-                </button>
-            </div>
+            <cms-toolbar-row class="pt" label="Picture" moreLabel="More picture tools">
+                <ng-template cmsToolbarEntry="size">
+                    <label class="pt__label">Width
+                        <input class="pt__number" type="number" min="1" step="1" aria-label="Picture width in points" data-test="picture-width"
+                               [value]="p.attrs['width'] ?? ''" (change)="resize('width', $any($event.target).value)" /> pt</label>
+                </ng-template>
+                <ng-template cmsToolbarEntry="size">
+                    <label class="pt__label">Height
+                        <input class="pt__number" type="number" min="1" step="1" aria-label="Picture height in points" data-test="picture-height"
+                               [value]="p.attrs['height'] ?? ''" (change)="resize('height', $any($event.target).value)" /> pt</label>
+                </ng-template>
+                <ng-template cmsToolbarEntry="delete">
+                    <button type="button" class="pt__btn" title="Delete picture" aria-label="Delete picture" data-test="picture-delete" (click)="remove()">
+                        <i class="bi bi-trash" aria-hidden="true"></i>
+                    </button>
+                </ng-template>
+                <ng-template cmsToolbarEntry="words">
+                    <label class="pt__label">Alt text
+                        <input class="pt__text" type="text" maxlength="250" aria-label="Alt text" data-test="picture-alt"
+                               [value]="p.attrs['alt'] ?? ''" (change)="setAlt($any($event.target).value)" /></label>
+                </ng-template>
+            </cms-toolbar-row>
         }
     `,
     styles: [`
-        .pt { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding: 2px 6px; user-select: none; }
         .pt__label { display: inline-flex; align-items: center; gap: 4px; font-size: .8125rem; color: var(--cms-text-body); }
         .pt__number { width: 4.5rem; } .pt__text { width: 12rem; }
         .pt__number, .pt__text { height: 26px; border: 1px solid var(--cms-border); border-radius: var(--cms-radius, 6px); padding: 0 6px; font: inherit; }
@@ -54,11 +63,6 @@ export class PictureToolsComponent {
 
     protected picture(): { pos: number; attrs: Record<string, unknown> } | null {
         return selectedPicture(this.editor);
-    }
-
-    /** A click on a button keeps the picture selected; the inputs take the focus they need. */
-    protected keepSelection(event: MouseEvent): void {
-        if (!(event.target instanceof HTMLInputElement)) event.preventDefault();
     }
 
     /** Sets one side in points; the other follows in proportion, so the picture keeps its shape. */

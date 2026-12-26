@@ -5,7 +5,6 @@ import {
 } from '@angular/core';
 import { NgComponentOutlet, NgTemplateOutlet } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { CdkConnectedOverlay, CdkOverlayOrigin, type ConnectedPosition } from '@angular/cdk/overlay';
 import { Editor } from '@tiptap/core';
 import { catchError, firstValueFrom, of } from 'rxjs';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
@@ -34,15 +33,17 @@ import { CmsTextAlignExtension } from './extensions/align/text-align-extension';
 // From core, not from the kit: the kit imports this package's editor for
 // its richtext field, so a kit import here would close a cycle and neither
 // could be a package.
-import { CmsLoaderComponent, FloatingMenus } from '@coolms/core-angular';
-import { followPagePinch, scrollAfterPinch, type PinchCame, type PinchDrawn, type PinchedPage } from '@coolms/ui-client';
+import {
+    CmsEditorStatusbarComponent, CmsLoaderComponent, CmsToolbarEntryDirective, CmsToolbarRowComponent, FloatingMenus,
+} from '@coolms/core-angular';
+import { followPagePinch, scrollAfterPinch, stepZoom, type PinchCame, type PinchDrawn, type PinchedPage, type ZoomRange } from '@coolms/ui-client';
 import { createPasteCleanup } from './extensions/paste-cleanup/paste-cleanup-extension';
 import { buildSlashItems } from './extensions/slash-menu/slash-command-filter';
 import { createSlashMenu } from './extensions/slash-menu/slash-menu-extension';
 import type { SlashCommandItem } from './extensions/slash-menu/slash-menu-types';
 import { EditorActionRegistry } from './registry/editor-action-registry';
 import { ZOOM_MAX, ZOOM_MIN, fitZoomFor } from './fit-zoom';
-import { NARROW_PX, restOf, rowOf, type ToolbarSlot } from './narrow-toolbar';
+import { NARROW_PX, toolbarEntries, type ToolbarEntry } from './toolbar-entries';
 import { EditorExtensionRegistry } from './registry/editor-extension-registry';
 import { uniqueByName } from './registry/unique-by-name';
 import type { BorderStyle, FontCatalogue } from '@coolms/document-engine';
@@ -64,10 +65,8 @@ import {
 import { repeatedHeadersOf, type RepeatedHeader } from './pagination/repeated-headers';
 import { loadPaginationEngine, paginationEngine } from './pagination/engine';
 
-interface ToolbarGroup {
-    readonly name:  string;
-    readonly nodes: ReadonlyArray<EditorToolbarNodeManifest>;
-}
+/** What a tool of the "..." menu does to the words at the caret, once or several times: the menu stays for the next one. */
+const WORKS_ON_WORDS = /^(tiptap|cmsTextAlign|paragraph)\./;
 
 /**
  * Paper dimensions for the paged canvas, as CSS lengths with the
@@ -187,7 +186,7 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
     // The loader keeps its OWN (emulated) encapsulation despite this component
     // turning encapsulation off -- its styles stay scoped to itself, which is
     // what lets it be dropped into surfaces that know nothing about each other.
-    imports: [CdkConnectedOverlay, CdkOverlayOrigin, CmsLoaderComponent, NgComponentOutlet, NgTemplateOutlet],
+    imports: [CmsEditorStatusbarComponent, CmsLoaderComponent, CmsToolbarEntryDirective, CmsToolbarRowComponent, NgComponentOutlet, NgTemplateOutlet],
     changeDetection: ChangeDetectionStrategy.OnPush,
     /**
      * `ViewEncapsulation.None` is required: the editor renders content via
@@ -206,134 +205,110 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
     host: { '[class.cms-editor--paged]': 'paged()', '[class.cms-editor--read-only]': 'readOnly()', '[class.cms-editor--narrow]': 'narrow()' },
     template: `
         <div class="cms-editor">
-            <div class="cms-editor__toolbar" role="toolbar" aria-label="Editor toolbar">
-                @if (narrow()) {
-                    <!-- One row on a narrow screen: the most used buttons, then the menu that holds every other. -->
-                    @for (node of rowNodes(); track node.id) {
-                        <ng-container *ngTemplateOutlet="nodeButton; context: { $implicit: node }" />
-                    }
-                    @if (menuSlots().length > 0) {
-                        <span class="cms-editor__toolbar-space"></span>
-                        <button type="button" class="cms-editor__btn cms-editor__more" data-test="cms-editor-more"
-                                cdkOverlayOrigin #moreOrigin="cdkOverlayOrigin"
-                                title="More formatting" aria-label="More formatting" aria-haspopup="true"
-                                [attr.aria-expanded]="moreOpen()"
-                                (click)="moreOpen.set(!moreOpen())">
-                            <i class="bi bi-chevron-down" aria-hidden="true"></i>
-                        </button>
-                        <ng-template cdkConnectedOverlay
-                                     [cdkConnectedOverlayOrigin]="moreOrigin"
-                                     [cdkConnectedOverlayOpen]="moreOpen()"
-                                     [cdkConnectedOverlayPositions]="morePositions"
-                                     [cdkConnectedOverlayPush]="true"
-                                     [cdkConnectedOverlayViewportMargin]="8"
-                                     [cdkConnectedOverlayHasBackdrop]="true"
-                                     cdkConnectedOverlayBackdropClass="cdk-overlay-transparent-backdrop"
-                                     (backdropClick)="closeMore()"
-                                     (detach)="moreOpen.set(false)"
-                                     (overlayKeydown)="onMoreKey($event)">
-                            <div class="cms-editor__more-panel" role="toolbar" aria-label="More formatting"
-                                 data-test="cms-editor-more-panel">
-                                <ng-container *ngTemplateOutlet="slotList; context: { $implicit: menuSlots() }" />
-                            </div>
-                        </ng-template>
-                    }
-                } @else {
-                    <ng-container *ngTemplateOutlet="slotList; context: { $implicit: toolbarSlots() }" />
+            <!-- One row, never two: what it has no room for opens from "..." at its end, the same tool either way. -->
+            <cms-toolbar-row class="cms-editor__toolbar" label="Formatting" moreLabel="More formatting">
+                @for (entry of toolbar(); track entry.key) {
+                    <ng-template [cmsToolbarEntry]="entry.group">
+                        @switch (entry.kind) {
+                            @case ('node') {
+                                <button type="button"
+                                        class="cms-editor__btn"
+                                        [class.cms-editor__btn--active]="isActive(entry.node)"
+                                        [disabled]="sourceMode() && entry.node.id !== 'meta:source'"
+                                        [title]="tooltip(entry.node)"
+                                        [attr.aria-label]="translateLabel(entry.node.label)"
+                                        (click)="dispatch(entry.node, $event)">
+                                    <i [class]="'bi ' + entry.node.icon"></i>
+                                </button>
+                            }
+                            @case ('undo') {
+                                <button type="button" class="cms-editor__btn" title="Undo" aria-label="Undo" data-test="cms-editor-undo"
+                                        [disabled]="!canStep('undo')" (click)="step('undo')">
+                                    <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
+                                </button>
+                            }
+                            @case ('redo') {
+                                <button type="button" class="cms-editor__btn" title="Redo" aria-label="Redo" data-test="cms-editor-redo"
+                                        [disabled]="!canStep('redo')" (click)="step('redo')">
+                                    <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+                                </button>
+                            }
+                            @case ('style') {
+                                <select class="cms-editor__font" aria-label="Paragraph style" data-test="cms-editor-paragraph-style"
+                                        (change)="setParagraphStyle($any($event.target).value)">
+                                    @if (!defaultParagraphStyle()) {
+                                        <option value="" [selected]="!paragraphStyle()">No style of its own</option>
+                                    }
+                                    @if (paragraphStyle() && !hasParagraphStyle(paragraphStyle())) {
+                                        <option [value]="paragraphStyle()" selected>{{ paragraphStyle() }}</option>
+                                    }
+                                    @for (style of paragraphStyles(); track style.id) {
+                                        <option [value]="style.id" [selected]="paragraphStyle() === style.id">{{ style.name }}</option>
+                                    }
+                                </select>
+                            }
+                            @case ('family') {
+                                <select class="cms-editor__font"
+                                        aria-label="Font family"
+                                        [class.cms-editor__inherited]="fontFamilyInherited()"
+                                        (change)="setFontFamily($any($event.target).value)">
+                                    @if (!documentDefaults()) {
+                                        <option value="" [selected]="!fontFamily()">Default</option>
+                                    }
+                                    @if (fontFamily() && !fontFamilies().includes(fontFamily())) {
+                                        <option [value]="fontFamily()" selected>{{ fontFamily() }}</option>
+                                    }
+                                    @for (family of fontFamilies(); track family) {
+                                        <option [value]="family" [selected]="fontFamily() === family">{{ family }}</option>
+                                    }
+                                </select>
+                            }
+                            @case ('size') {
+                                <input class="cms-editor__fontsize"
+                                       [class.cms-editor__inherited]="fontSizeInherited()"
+                                       type="number" min="1" max="409" step="0.5"
+                                       placeholder="pt"
+                                       aria-label="Font size in points"
+                                       [value]="fontSize()"
+                                       (change)="setFontSize($any($event.target).value)" />
+                            }
+                            @case ('ink') {
+                                <input class="cms-editor__fontcolor"
+                                       [class.cms-editor__inherited]="fontColorInherited()"
+                                       type="color"
+                                       title="Text colour"
+                                       aria-label="Text colour"
+                                       [value]="fontColor() || '#000000'"
+                                       (change)="setFontColor($any($event.target).value)" />
+                            }
+                            @case ('highlight') {
+                                <input class="cms-editor__fontcolor cms-editor__highlight"
+                                       type="color"
+                                       title="Highlight"
+                                       aria-label="Highlight colour"
+                                       [value]="fontHighlight() || '#ffff00'"
+                                       (change)="setFontHighlight($any($event.target).value)" />
+                            }
+                            @case ('clear') {
+                                <!-- A colour input cannot report "none", so removing a
+                                     font or a highlight needs its own control. -->
+                                <button type="button"
+                                        class="cms-editor__btn"
+                                        title="Clear font"
+                                        (click)="clearFont()">
+                                    <i class="bi bi-eraser"></i>
+                                </button>
+                            }
+                        }
+                    </ng-template>
                 }
-            </div>
-
-            <ng-template #nodeButton let-node>
-                <button type="button"
-                        class="cms-editor__btn"
-                        [class.cms-editor__btn--active]="isActive(node)"
-                        [disabled]="sourceMode() && node.id !== 'meta:source'"
-                        [title]="tooltip(node)"
-                        [attr.aria-label]="translateLabel(node.label)"
-                        (click)="pressed(node, $event)">
-                    <i [class]="'bi ' + node.icon"></i>
-                </button>
-            </ng-template>
-
-            <!-- ONE list, so the font pickers sit where the order says rather than always last. See ToolbarSlot. -->
-            <ng-template #slotList let-slots>
-                @for (slot of $any(slots); track slot.key) {
-                    @if ('nodes' === slot.kind) {
-                        <div class="cms-editor__toolbar-group">
-                            @for (node of slot.nodes; track node.id) {
-                                <ng-container *ngTemplateOutlet="nodeButton; context: { $implicit: node }" />
-                            }
-                        </div>
-                    } @else {
-                    @if (paragraphStyles().length > 0) {
-                        <div class="cms-editor__toolbar-group" role="group" aria-label="Paragraph style">
-                            <select class="cms-editor__font" aria-label="Paragraph style" data-test="cms-editor-paragraph-style"
-                                    (change)="setParagraphStyle($any($event.target).value)">
-                                @if (!defaultParagraphStyle()) {
-                                    <option value="" [selected]="!paragraphStyle()">No style of its own</option>
-                                }
-                                @if (paragraphStyle() && !hasParagraphStyle(paragraphStyle())) {
-                                    <option [value]="paragraphStyle()" selected>{{ paragraphStyle() }}</option>
-                                }
-                                @for (style of paragraphStyles(); track style.id) {
-                                    <option [value]="style.id" [selected]="paragraphStyle() === style.id">{{ style.name }}</option>
-                                }
-                            </select>
-                        </div>
-                    }
-                    <div class="cms-editor__toolbar-group" role="group" aria-label="Font">
-                        <select class="cms-editor__font"
-                                aria-label="Font family"
-                                [class.cms-editor__inherited]="fontFamilyInherited()"
-                                (change)="setFontFamily($any($event.target).value)">
-                            @if (!documentDefaults()) {
-                                <option value="" [selected]="!fontFamily()">Default</option>
-                            }
-                            @if (fontFamily() && !fontFamilies().includes(fontFamily())) {
-                                <option [value]="fontFamily()" selected>{{ fontFamily() }}</option>
-                            }
-                            @for (family of fontFamilies(); track family) {
-                                <option [value]="family" [selected]="fontFamily() === family">{{ family }}</option>
-                            }
-                        </select>
-                        <input class="cms-editor__fontsize"
-                               [class.cms-editor__inherited]="fontSizeInherited()"
-                               type="number" min="1" max="409" step="0.5"
-                               placeholder="pt"
-                               aria-label="Font size in points"
-                               [value]="fontSize()"
-                               (change)="setFontSize($any($event.target).value)" />
-                        <input class="cms-editor__fontcolor"
-                               [class.cms-editor__inherited]="fontColorInherited()"
-                               type="color"
-                               title="Text colour"
-                               aria-label="Text colour"
-                               [value]="fontColor() || '#000000'"
-                               (change)="setFontColor($any($event.target).value)" />
-                        <input class="cms-editor__fontcolor cms-editor__highlight"
-                               type="color"
-                               title="Highlight"
-                               aria-label="Highlight colour"
-                               [value]="fontHighlight() || '#ffff00'"
-                               (change)="setFontHighlight($any($event.target).value)" />
-                        <!-- A colour input cannot report "none", so removing a
-                             font or a highlight needs its own control. -->
-                        <button type="button"
-                                class="cms-editor__btn"
-                                title="Clear font"
-                                (click)="clearFont()">
-                            <i class="bi bi-eraser"></i>
-                        </button>
-                    </div>
-                    }
-                }
-            </ng-template>
+            </cms-toolbar-row>
 
             <!-- The table tools, while the caret is in a table: a row under the
                  toolbar, inside the editor, so it neither covers the toolbar nor
                  scrolls away with the page. -->
             @if (tableRow(); as row) {
-                <div class="cms-editor__table-row" role="toolbar" aria-label="Table">
+                <div class="cms-editor__table-row">
                     <ng-container *ngComponentOutlet="tableMenu; injector: row" />
                 </div>
             }
@@ -341,7 +316,7 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
             <!-- The picture tools, while a picture is selected: the same row as the table's, so a picture's tools are there
                  only when there is a picture. -->
             @if (pictureRow(); as row) {
-                <div class="cms-editor__table-row" role="toolbar" aria-label="Picture" data-test="picture-tools">
+                <div class="cms-editor__table-row" data-test="picture-tools">
                     <ng-container *ngComponentOutlet="pictureTools; injector: row" />
                 </div>
             }
@@ -369,16 +344,17 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
                 </div>
             }
 
-            <!-- The status bar: the two VIEW controls, under the canvas they
-                 act on. Where the page counter and the zoom live in every
-                 office application, and where the sheet editor already keeps
- its own -- the two surfaces now agree, which is what
-                 the author asked for. They were the last two things in a
-                 formatting toolbar they were not part of. -->
-            @if (paged()) {
-                <div class="cms-editor__statusbar">
-                    @if (!sourceMode()) {
-                    <div class="cms-editor__pager" role="group" aria-label="Page navigation">
+            <!-- What the editor's owner adds to the view controls, beside the zoom. -->
+            <ng-template #ownersView><div class="cms-editor__view"><ng-content select="[cmsEditorView]" /></div></ng-template>
+
+            <!-- The bottom bar, the same as the spreadsheet's: the pages at its start, the view and the zoom at its end. The
+                 source has no pages and no zoom, and only the owner's view is left. -->
+            @if (paged() && sourceMode()) {
+                <div class="cms-editor__source-bar"><ng-container [ngTemplateOutlet]="ownersView" /></div>
+            } @else if (paged()) {
+                <cms-editor-statusbar class="cms-editor__statusbar" [zoom]="zoomNow()" [range]="zoomRange" [fitOffered]="true"
+                                      [fitted]="zoomOverride() === null" (zoomChange)="applyZoom($event)" (fitChosen)="resetZoom()">
+                    <div cmsStatusStart class="cms-editor__pager" role="group" aria-label="Page navigation">
                         <button type="button"
                                 class="cms-editor__btn"
                                 title="Previous page"
@@ -397,41 +373,8 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
                             <i class="bi bi-chevron-down"></i>
                         </button>
                     </div>
-                    }
-                    <!-- What the editor's owner adds to the view controls, beside the zoom. -->
-                    <div class="cms-editor__view"><ng-content select="[cmsEditorView]" /></div>
-                    @if (!sourceMode()) {
-                    <div class="cms-editor__zoom" role="group" aria-label="Zoom">
-                        <button type="button" class="cms-editor__btn" title="Zoom out" (click)="zoomBy(1 / 1.1)">
-                            <i class="bi bi-zoom-out"></i>
-                        </button>
-                        <!-- A SELECT, not a readout: stepping by 10% can pass
-                             100% without landing on it, and "make it actual
-                             size" is the one zoom an author asks for by name.
-                             Per-OPTION selection for the same reason the format
-                             pickers use it -- a [value] binding resolves before
-                             @for has attached the options. -->
-                        <select class="cms-editor__zoom-select"
-                                aria-label="Zoom"
-                                (change)="setZoomChoice($any($event.target).value)">
-                            <option value="fit" [selected]="isZoomFitted()">Fit</option>
-                            @for (step of zoomSteps; track step) {
-                                <option [value]="step"
-                                        [selected]="!isZoomFitted() && zoomPercent() === step">{{ step }}%</option>
-                            }
-                            @if (isZoomCustom()) {
-                                <!-- Ctrl+wheel lands between the steps; showing
-                                     the real number beats snapping the author's
-                                     zoom to the nearest one behind their back. -->
-                                <option [value]="zoomPercent()" [selected]="true">{{ zoomPercent() }}%</option>
-                            }
-                        </select>
-                        <button type="button" class="cms-editor__btn" title="Zoom in" (click)="zoomBy(1.1)">
-                            <i class="bi bi-zoom-in"></i>
-                        </button>
-                    </div>
-                    }
-                </div>
+                    <ng-container cmsStatusEnd [ngTemplateOutlet]="ownersView" />
+                </cms-editor-statusbar>
             }
 
             <!-- Same caption as the dialog's fetch phase on purpose. These are
@@ -485,51 +428,18 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
             display: none;
         }
         .cms-editor__toolbar {
-            display: flex;
-            align-items: center;
-            gap: 4px;
-            padding: 6px 8px;
+            flex: 0 0 auto;
+            padding: 0 8px;
             border-bottom: 1px solid var(--cms-border);
             background: var(--cms-bg);
-            flex-wrap: wrap;
-            /* Toolbar height is content-driven; the mount below claims the
-             * remaining space via flex:1. */
-            flex: 0 0 auto;
-            /* ...but CAPPED, because content-driven had no ceiling. Measured in
-             * a 520px viewport: four groups became three rows at 105px, and in
-             * a short pane (split preview, a dialog) that is a large share of
-             * the editor — the toolbar growing at the writing area's expense.
-             * Roughly three rows, then it scrolls: an author who needs a rare
-             * button can reach it, and the page they are writing keeps the
-             * space. */
-            max-height: 7.5rem;
-            overflow-y: auto;
         }
-        /* Narrow: one row of buttons a finger can hit, and the rest in the menu at its end. */
-        .cms-editor--narrow .cms-editor__toolbar { flex-wrap: nowrap; overflow: hidden; padding: 4px; gap: 0; }
-        .cms-editor--narrow .cms-editor__toolbar .cms-editor__btn { width: 40px; height: 40px; flex: 0 0 40px; font-size: 1.0625rem; }
-        .cms-editor__toolbar-space { flex: 1; }
-        .cms-editor__more-panel {
-            display: flex;
-            flex-wrap: wrap;
-            gap: 4px;
-            box-sizing: border-box;
-            width: 344px;
-            max-width: calc(100vw - 16px);
-            max-height: 60vh;
-            overflow-y: auto;
-            padding: 8px;
-            color: var(--cms-text);
-            background: var(--cms-surface);
-            border: 1px solid var(--cms-border);
-            border-radius: var(--cms-radius);
-            box-shadow: var(--cms-shadow-lg);
-        }
-        .cms-editor__more-panel .cms-editor__toolbar-group { border-right: none; padding: 0; }
-        .cms-editor__more-panel .cms-editor__btn,
-        .cms-editor__more-panel .cms-editor__fontcolor { width: 40px; height: 40px; }
-        .cms-editor__more-panel .cms-editor__font,
-        .cms-editor__more-panel .cms-editor__fontsize { height: 40px; font-size: 1rem; }
+        /* A finger's size: on a narrow screen, and in the menu of what the row has no room for. Three classes deep, or the
+           tables' and pictures' own sizes, which are added later, win. */
+        .cms-editor--narrow .cms-editor__toolbar { padding: 0 4px; }
+        .cms-editor--narrow :is(.cms-editor__toolbar, .cms-editor__table-row) :is(.cms-editor__btn, .cms-editor__fontcolor, .tbm__btn, .pt__btn),
+        .cms-toolbar-row__menu .cms-toolbar-row__menu-entry :is(.cms-editor__btn, .cms-editor__fontcolor, .tbm__btn, .pt__btn) { width: 40px; height: 40px; font-size: 1.0625rem; }
+        .cms-editor--narrow .cms-editor__toolbar :is(.cms-editor__font, .cms-editor__fontsize),
+        .cms-toolbar-row__menu :is(.cms-editor__font, .cms-editor__fontsize) { height: 40px; font-size: 1rem; }
         /* The table tools while the caret is in a table: the toolbar's second row, held above the scroller. */
         .cms-editor__table-row {
             flex: 0 0 auto;
@@ -537,34 +447,6 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
             border-bottom: 1px solid var(--cms-border);
             background: var(--cms-bg);
         }
-        .cms-editor__toolbar-group {
-            display: inline-flex;
-            gap: 2px;
-            padding: 0 4px;
-            border-right: 1px solid var(--cms-border);
-            /* A group is ATOMIC: it wraps to the next row whole rather than
-             * being squashed, so related buttons stay together. Without this a
-             * group shrinks below its content and the buttons inside it are
-             * compressed one by one — the behaviour that reads as "single
-             * elements wrap". */
-            flex-shrink: 0;
-            /* The one exception, and it is a last resort: a group WIDER than
-             * the toolbar cannot wrap as a unit anywhere. Measured at a 466px
-             * toolbar, the 18-button group was 547px and OVERFLOWED — its last
-             * buttons rendered outside the box, unreachable. Wrapping inside
-             * the group is worse than keeping it whole and better than losing
-             * the buttons, so it is what happens only when nothing else can.
-             *
-             * The max-width below is what MAKES that work, and the pair is easy
-             * to get wrong: flex-shrink 0 holds the group at its max-content
-             * width, so flex-wrap alone has no constraint to react to and the
-             * group overflows exactly as before. Capping it at the toolbar's
-             * width gives the wrap something to bite on — measured, the first
-             * attempt without this changed nothing at all. */
-            flex-wrap: wrap;
-            max-width: 100%;
-        }
-        .cms-editor__toolbar-group:last-child { border-right: none; }
         .cms-editor__font, .cms-editor__fontsize {
             height: 28px;
             padding: 0 4px;
@@ -575,18 +457,6 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
             border-radius: var(--cms-radius-sm);
         }
         .cms-editor__font { max-width: 8rem; }
-        /* Wider than a 28px icon button because it holds up to four characters,
-           and monospaced so the toolbar does not shift as the number changes. */
-        .cms-editor__zoom-select {
-            height: 28px;
-            padding: 0 4px;
-            font-size: .75rem;
-            font-variant-numeric: tabular-nums;
-            color: var(--cms-text);
-            background: var(--cms-input-bg);
-            border: 1px solid var(--cms-border);
-            border-radius: var(--cms-radius-sm);
-        }
         .cms-editor__fontsize { width: 3.75rem; }
         /* A value the run inherits rather than sets: shown, lighter. */
         .cms-editor__inherited { color: var(--cms-text-muted); }
@@ -664,33 +534,22 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
            none would give it a zero-height surface to paginate. */
         .cms-editor__mount--settling { visibility: hidden; }
 
-        /* -- Page navigator ------------------------------------------
-         * Pushed to the far end of the toolbar row: it is a readout about the
-         * document, not another formatting control, and mixing it into the
-         * button groups makes it look like one. */
+        /* -- Page navigator ------------------------------------------ */
         .cms-editor__pager {
             display: flex;
             align-items: center;
             gap: 2px;
         }
-        /* Mirrors the toolbar it no longer lives in -- same button metrics,
-           same muted text -- but bordered on TOP, because it belongs to the
-           canvas above it rather than to the dialog chrome below. */
-        .cms-editor__statusbar {
+        .cms-editor__statusbar { flex: 0 0 auto; }
+        .cms-editor__source-bar {
             display: flex;
-            align-items: center;
-            gap: 8px;
+            justify-content: flex-end;
+            flex: 0 0 auto;
             padding: 4px 8px;
             border-top: 1px solid var(--cms-border);
-            background: var(--cms-bg);
-            flex: 0 0 auto;
+            background: var(--cms-surface);
         }
-        .cms-editor__view { display: flex; align-items: center; margin-left: auto; }
-        .cms-editor__zoom {
-            display: flex;
-            align-items: center;
-            gap: 2px;
-        }
+        .cms-editor__view { display: flex; align-items: center; }
         .cms-editor__pager-label {
             font-size: .8125rem;
             color: var(--cms-text-muted);
@@ -1902,99 +1761,33 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         this.source.getProfile(this.profile()),
     );
 
-    /** Manifest nodes for this profile, sorted + grouped for the toolbar. */
-    /**
-     * The group the font cluster belongs beside: the other character
-     * formatting. `format` is the manifest's own bucket name
-     * ({@see EditorToolbarNode}), so this reads against the contract rather
-     * than against whatever happens to be first.
-     */
-    private static readonly FONT_SLOT_AFTER = 'format';
-
-    /** Contributed groups and the editor's own clusters, in one order. */
-    readonly toolbarSlots = computed<ReadonlyArray<ToolbarSlot>>(() => {
-        // Gated on offersFonts(): the Word-look document editor, which is
-        // where a font belongs. An inline or comment profile is not paged and
-        // gets no font pickers, while the MARK stays registered everywhere so
-        // their documents never lose formatting they already have.
-        const font = this.offersFonts();
-        const slots: ToolbarSlot[] = [];
-
-        for (const group of this.groupedNodes()) {
-            slots.push({ key: 'nodes:' + group.name, kind: 'nodes', nodes: group.nodes });
-            if (font && CoolmsEditorComponent.FONT_SLOT_AFTER === group.name) {
-                slots.push({ key: 'font', kind: 'font' });
-            }
-        }
-
-        // A profile with no `format` group still gets its pickers, at the end --
-        // exactly where they used to be. Falling back to the old position beats
-        // dropping the controls because a manifest was shaped unexpectedly.
-        if (font && !slots.some((slot) => 'font' === slot.kind)) {
-            slots.push({ key: 'font', kind: 'font' });
-        }
-
-        return slots;
-    });
-
     /** The editor's own width, as last measured; 0 before the first. */
     private readonly width = signal(0);
 
-    /** Drawn narrow, as on a phone: the toolbar is one row, and what does not fit in it is in its menu. */
+    /** Drawn narrow, as on a phone: its tools are a finger's size. */
     readonly narrow = computed<boolean>(() => this.width() > 0 && this.width() < NARROW_PX);
 
-    /** The buttons of the one row. */
-    readonly rowNodes = computed(() => rowOf(this.toolbarSlots(), this.width()));
+    /** The profile's buttons and the editor's own tools, in one order; the row draws as many as it has room for. */
+    readonly toolbar = computed<ReadonlyArray<ToolbarEntry>>(() => toolbarEntries({
+        nodes: this.profileSlice()?.contributors ?? [],
+        document: this.offersFonts(),
+        styles: this.paragraphStyles().length > 0,
+        width: this.width(),
+    }));
 
-    /** What the one row does not hold, in the toolbar's own order. */
-    readonly menuSlots = computed(() => restOf(this.toolbarSlots(), this.rowNodes()));
+    private readonly floating = inject(FloatingMenus);
 
-    /** The menu of the one row is open. */
-    protected readonly moreOpen = signal(false);
+    /** Whether there is a step to take back, or one to take again. */
+    protected canStep(way: 'undo' | 'redo'): boolean {
+        this.stateTick();
 
-    /** One floating menu open in the whole app: opening another closes this one, the focus left where it is. */
-    protected readonly releaseMore = inject(FloatingMenus).track(() => this.moreOpen(), () => this.moreOpen.set(false));
-
-    protected readonly morePositions: ConnectedPosition[] = [
-        { originX: 'end', originY: 'bottom', overlayX: 'end', overlayY: 'top', offsetY: 4 },
-        { originX: 'end', originY: 'top', overlayX: 'end', overlayY: 'bottom', offsetY: -4 },
-    ];
-
-    /** The menu closed, the caret back in the document. */
-    protected closeMore(): void {
-        this.moreOpen.set(false);
-        this.tiptap?.commands.focus();
+        return this.tiptap?.can()[way]() ?? false;
     }
 
-    protected onMoreKey(event: KeyboardEvent): void {
-        if (event.key !== 'Escape') return;
-        event.preventDefault();
-        this.closeMore();
+    protected step(way: 'undo' | 'redo'): void {
+        this.tiptap?.chain().focus()[way]().run();
+        this.stateTick.update((t: number) => t + 1);
     }
-
-    private readonly moreButton = viewChild<CdkOverlayOrigin>('moreOrigin');
-
-    /** A button of the toolbar, or of its menu: the menu closes, and what the button opens hangs from the menu's button. */
-    protected pressed(node: EditorToolbarNodeManifest, event: MouseEvent): void {
-        if (!this.moreOpen()) {
-            this.dispatch(node, event);
-            return;
-        }
-        this.moreOpen.set(false);
-        this.dispatchAction(node, (this.moreButton()?.elementRef.nativeElement as HTMLElement | undefined) ?? null);
-    }
-
-    readonly groupedNodes = computed<ReadonlyArray<ToolbarGroup>>(() => {
-        const nodes = this.profileSlice()?.contributors ?? [];
-        // Group preserves the (group, priority) order from the resolver.
-        const map = new Map<string, EditorToolbarNodeManifest[]>();
-        for (const n of nodes) {
-            const list = map.get(n.group) ?? [];
-            list.push(n);
-            map.set(n.group, list);
-        }
-        return Array.from(map, ([name, ns]) => ({ name, nodes: ns }));
-    });
 
     /** Active profile's storage allow-list. Empty array when unknown. */
     private readonly allowedWidgets = computed<ReadonlyArray<string>>(() =>
@@ -2083,7 +1876,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         effect(() => {
             const triggers = {
                 profile: this.profile(),
-                nodes: this.groupedNodes(),
+                nodes: this.profileSlice()?.contributors,
                 key: this.mountKey(),
                 empty: this.contentEmptiness(),
             };
@@ -2246,7 +2039,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
      * state from "chose 100%" -- the latter must survive a resize that the
      * former should follow.
      */
-    private readonly zoomOverride = signal<number | null>(null);
+    protected readonly zoomOverride = signal<number | null>(null);
 
     /** The last computed fit, so the control can show it and step from it. */
     private readonly fittedZoom = signal(1);
@@ -2265,39 +2058,8 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
      */
     protected readonly canvasReady = signal(false);
 
-    protected zoomPercent(): number {
-        return Math.round((this.zoomOverride() ?? this.fittedZoom()) * 100);
-    }
-
-    protected isZoomFitted(): boolean {
-        return null === this.zoomOverride();
-    }
-
-    protected zoomBy(factor: number): void {
-        const from = this.zoomOverride() ?? this.fittedZoom();
-        this.applyZoom(from * factor);
-    }
-
-    /** The named zooms. 100% is the point of the list -- actual size is the one an author asks for. */
-    protected readonly zoomSteps = [50, 75, 100, 125, 150, 200, 400];
-
-    /** True when the current zoom is a chosen one that no step names. */
-    protected isZoomCustom(): boolean {
-        return !this.isZoomFitted() && !this.zoomSteps.includes(this.zoomPercent());
-    }
-
-    protected setZoomChoice(value: string): void {
-        if ('fit' === value) {
-            this.resetZoom();
-
-            return;
-        }
-
-        const percent = Number.parseFloat(value);
-        if (Number.isFinite(percent) && percent > 0) {
-            this.applyZoom(percent / 100);
-        }
-    }
+    /** The zooms this editor offers. */
+    protected readonly zoomRange: ZoomRange = { min: ZOOM_MIN, max: ZOOM_MAX };
 
     /** Back to following the pane, which is where the canvas starts. */
     protected resetZoom(): void {
@@ -2318,7 +2080,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         event.preventDefault();
         // Proportional, not additive: a fixed step is coarse near 25% and
         // sluggish near 400%, where the eye reads zoom as a ratio.
-        this.zoomBy(event.deltaY < 0 ? 1.1 : 1 / 1.1);
+        this.applyZoom(stepZoom(this.zoomNow(), event.deltaY < 0 ? 'in' : 'out', this.zoomRange));
     }
 
     private readonly scroller = viewChild<ElementRef<HTMLElement>>('editorScroll');
@@ -2332,7 +2094,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         };
     }
 
-    private zoomNow(): number {
+    protected zoomNow(): number {
         return this.zoomOverride() ?? this.fittedZoom();
     }
 
@@ -2371,7 +2133,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         scroller.scrollTop += by.y;
     }
 
-    private applyZoom(next: number): void {
+    protected applyZoom(next: number): void {
         const clamped = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next));
         this.zoomOverride.set(Math.round(clamped * 1000) / 1000);
         this.fitSheet();
@@ -3438,8 +3200,15 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
     }
 
     dispatch(node: EditorToolbarNodeManifest, event?: Event): void {
-        const anchor = event?.currentTarget instanceof HTMLElement ? event.currentTarget : null;
-        this.dispatchAction(node, anchor);
+        const pressed = event?.currentTarget instanceof HTMLElement ? event.currentTarget : null;
+        const inMenu = pressed?.closest('.cms-toolbar-row__menu') != null;
+        // The menu goes for a tool that opens something of its own, which then hangs from the menu's button.
+        if (inMenu && !WORKS_ON_WORDS.test(node.actionType)) {
+            const closed = (): void => undefined;
+            this.floating.claim(closed);
+            this.floating.release(closed);
+        }
+        this.dispatchAction(node, inMenu ? this.host.nativeElement.querySelector<HTMLElement>('.cms-editor__toolbar [data-test="cms-toolbar-row-more"]') : pressed);
     }
 
     /**

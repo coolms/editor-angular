@@ -4,6 +4,7 @@ import { TextSelection } from '@tiptap/pm/state';
 import { CoolmsEditorComponent } from '../../editor.component';
 import { EDITOR_MANIFEST_PROVIDER, type EditorToolbarNodeManifest } from '../../editor.types';
 import { provideCoolmsEditor } from '../../providers/provide-coolms-editor';
+import { TABLE_MENU_GROUPS } from './table-commands';
 
 /**
  * While the caret is in a table, the table tools are a row under the editor's toolbar, inside the editor: they neither
@@ -107,6 +108,38 @@ describe('the table tools are a row under the toolbar', () => {
         expect(add, 'a "row below" tool').toBeDefined();
         add!.click();
         expect(editor.getHTML().split('<tr').length).toBe(before + 1);
+    });
+
+    it('is one row on a phone too: the rest opens from its end, and acts on the table', async () => {
+        const { fixture, editor } = await mount();
+        const host = fixture.nativeElement as HTMLElement;
+        host.style.cssText = 'position:fixed;left:0;top:0;width:360px;height:640px;display:flex;flex-direction:column';
+        document.body.appendChild(host);
+        caretIn(fixture, editor, 'cell');
+        const settle = async (): Promise<void> => {
+            for (let i = 0; i < 4; i++) {
+                await new Promise(resolve => requestAnimationFrame(() => setTimeout(resolve, 0)));
+                fixture.detectChanges();
+            }
+        };
+        await settle();
+        expect(row(fixture)!.offsetHeight).toBeLessThan(56);
+        row(fixture)!.querySelector<HTMLElement>('[data-test="cms-toolbar-row-more"]')!.click();
+        await settle();
+        const menu = document.querySelector<HTMLElement>('[data-test="cms-toolbar-row-menu"]')!;
+        const toolsIn = (root: ParentNode, which: string): string[] => [...root.querySelectorAll<HTMLElement>(`${which} button`)].map(b => b.title);
+        const inRow = toolsIn(row(fixture)!, '.cms-toolbar-row__entry:not([inert])');
+        const all = TABLE_MENU_GROUPS.flatMap(g => g.buttons.map(b => b.label));
+        expect(inRow.length).toBeGreaterThan(2);
+        expect([...inRow, ...toolsIn(menu, '.cms-toolbar-row__menu-entry')].filter(t => all.includes(t))).toEqual(all);
+        const last = menu.querySelector<HTMLElement>('[title="Delete table"]')!;
+        expect(Math.min(last.offsetWidth, last.offsetHeight), 'a finger hits it').toBeGreaterThanOrEqual(40);
+        last.click();
+        await settle();
+        expect(editor.getHTML()).not.toContain('<table');
+        expect(row(fixture)).toBeNull();
+        expect(document.querySelector('[data-test="cms-toolbar-row-menu"]'), 'the menu goes with the row').toBeNull();
+        host.remove();
     });
 
     it('shows no table tools in a read-only editor', async () => {
