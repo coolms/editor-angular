@@ -2698,7 +2698,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                     footPx: first.yPx + downPx[from.offset] + placed.heightPx + placed.marginBottomPx,
                     apart: from.float.overlapNever,
                 });
-                const topPx = first.yPx + downPx[from.offset]!;
+                const topPx = first.yPx + downPx[from.offset];
                 const band = textBand(topPx - placed.marginTopPx, topPx + placed.heightPx + placed.marginBottomPx, linesOf[page] ?? []);
                 if (band !== null) bands[from.offset] = band;
             }
