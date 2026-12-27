@@ -79,6 +79,111 @@ describe('a picture in a document', () => {
     });
 });
 
+/** A picture that stands beside the text in its file: shown in the line, and saved as it came. */
+describe('a picture beside the text', () => {
+    const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
+    const PLACE = 'h:margin x:5669 v:text y:0 gap:180,180,0,0 overlap:overlap';
+    const picture = (said: string): string => `<img src="${PIXEL}" width="113.39" height="113.39" ${said}>`;
+    const placed = (drawing: string, wrap = 'square'): string => picture(`data-wrap="${wrap}" data-float="${PLACE}" data-kept-fragment="${drawing}"`);
+    const open: Editor[] = [];
+    const editorOf = (content: string): Editor => {
+        const editor = new Editor({
+            element: document.body.appendChild(document.createElement('div')), content,
+            extensions: [Document, Paragraph, Text, UndoRedo, Link.configure({ openOnClick: false }), DocumentImageNode,
+                createPictureIntake({ tallest: () => null, leftOut: () => undefined, request: () => Promise.resolve(null) })],
+        });
+        open.push(editor);
+
+        return editor;
+    };
+    afterEach(() => { for (const editor of open.splice(0)) { const place = editor.view.dom.parentElement; editor.destroy(); place?.remove(); } });
+
+    /** What each picture says, in the order of the text. */
+    const said = (editor: Editor): unknown[][] => {
+        const out: unknown[][] = [];
+        editor.state.doc.descendants(({ type, attrs }) => { if (type.name === 'image') out.push([attrs['wrap'], attrs['place'], attrs['drawing']]); });
+
+        return out;
+    };
+    const at = (editor: Editor, number = 0): number => {
+        const places: number[] = [];
+        editor.state.doc.descendants(({ type }, pos) => { if (type.name === 'image') places.push(pos); });
+
+        return places[number];
+    };
+    const take = (editor: Editor, how: 'copy' | 'cut', number = 0): DataTransfer => {
+        const clipboardData = new DataTransfer();
+        editor.commands.setNodeSelection(at(editor, number));
+        editor.view.dom.dispatchEvent(new ClipboardEvent(how, { clipboardData, bubbles: true, cancelable: true }));
+
+        return clipboardData;
+    };
+    const paste = (editor: Editor, clipboardData: DataTransfer, place: number): void => {
+        editor.commands.setTextSelection(place);
+        editor.view.dom.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
+    };
+    const end = (editor: Editor): number => editor.state.doc.content.size - 1;
+
+    it('comes back as it went in, with a wrap of the file\'s own too, and one in the line says nothing', () => {
+        for (const wrap of ['square', 'above-below', 'other']) {
+            const html = editorOf(`<p>Text ${placed('f1', wrap)}</p>`).getHTML();
+            for (const attribute of [`data-wrap="${wrap}"`, `data-float="${PLACE}"`, 'data-kept-fragment="f1"', 'width="113.39"']) expect(html).toContain(attribute);
+        }
+        expect(editorOf(`<p>${picture('data-kept-fragment="f1"')}</p>`).getHTML(), 'one that was put into the line').toMatch(/^(?!.*data-(wrap|float)).*data-kept-fragment="f1"/);
+        expect(editorOf(`<p>${picture('data-wrap="moon"')}</p>`).getHTML()).not.toContain('data-');
+    });
+
+    it('keeps it through a new size and other words', () => {
+        const editor = editorOf(`<p>Text ${placed('f1')}</p>`);
+        editor.chain().setNodeSelection(at(editor)).updateAttributes('image', { width: 60, height: 60, alt: 'A dot' }).run();
+        expect(said(editor)).toEqual([['square', PLACE, 'f1']]);
+    });
+
+    it('a copy is a picture of its own, before the first or behind it, and one undo takes it out', () => {
+        for (const place of [1, 0]) {
+            const editor = editorOf(`<p>Text ${placed('f1')} goes on</p>`);
+            paste(editor, take(editor, 'copy'), place === 1 ? 1 : end(editor));
+            const copy = ['square', PLACE, null], first = ['square', PLACE, 'f1'];
+            expect(said(editor)).toEqual(place === 1 ? [copy, first] : [first, copy]);
+            expect(editor.getHTML()).not.toContain('@');
+            editor.commands.undo();
+            expect(said(editor)).toEqual([first]);
+        }
+    });
+
+    it('one that is cut and put in elsewhere takes its drawing along, and the second time it is a copy', () => {
+        const editor = editorOf(`<p>Text ${placed('f1')} goes on ${placed('f2')}</p>`);
+        const held = take(editor, 'cut');
+        expect(said(editor)).toEqual([['square', PLACE, 'f2']]);
+        paste(editor, held, end(editor));
+        expect(said(editor)).toEqual([['square', PLACE, 'f2'], ['square', PLACE, 'f1']]);
+        paste(editor, held, 1);
+        expect(said(editor)).toEqual([['square', PLACE, null], ['square', PLACE, 'f2'], ['square', PLACE, 'f1']]);
+    });
+
+    it('put in over itself it stays the one of the file', () => {
+        const editor = editorOf(`<p>Text ${placed('f1')} goes on</p>`);
+        const held = take(editor, 'copy');
+        editor.commands.setNodeSelection(at(editor));
+        editor.view.dom.dispatchEvent(new ClipboardEvent('paste', { clipboardData: held, bubbles: true, cancelable: true }));
+        expect(said(editor)).toEqual([['square', PLACE, 'f1']]);
+    });
+
+    it('one of another document arrives without its drawing, also where that name is free', async () => {
+        const [one, other] = [editorOf(`<p>${placed('f1')}</p>`), editorOf(`<p>Text ${placed('f1')}</p>`)];
+        take(other, 'cut');
+        paste(other, take(one, 'copy'), 1);
+        await new Promise((resolve) => setTimeout(resolve, 250));
+        expect(said(other)).toEqual([['square', PLACE, null]]);
+    });
+
+    it('without its drawing a wrap of the file\'s own is none', () => {
+        const editor = editorOf(`<p>Text ${placed('f1', 'other')} goes on</p>`);
+        paste(editor, take(editor, 'copy'), 1);
+        expect(said(editor)).toEqual([[null, null, null], ['other', PLACE, 'f1']]);
+    });
+});
+
 /** What a paste brings in is what the saved file has. */
 describe('a picture that is pasted or dropped', () => {
     let editor: Editor;
