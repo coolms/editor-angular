@@ -609,17 +609,18 @@ describe("a paragraph's own format from a Word file", () => {
             run({ lineSpacing: 360 });
             expect(editor.getHTML()).toBe('<p data-spacing="before:120 after:0 line:360:auto">a</p>');
             run({ lineSpacing: 300 });
-            run({ style: 'Quote"><script>' });
+            for (const none of ['', 'A\u0007', 'x'.repeat(254), 7]) run({ style: none });
             expect(editor.getHTML()).toBe('<p data-spacing="before:120 after:0 line:360:auto">a</p>');
             run({ style: 'Quote' });
             expect(editor.getHTML()).toBe('<p data-style="Quote" data-spacing="before:120 after:0 line:360:auto">a</p>');
             run({ lineSpacing: null });
             expect(editor.getHTML()).toBe('<p data-style="Quote" data-spacing="before:120 after:0">a</p>');
-            // A style id may hold a dot, as the server reads them (Heading1.Char); a space never.
-            run({ style: 'Heading1.Char' });
-            expect(editor.getHTML()).toContain('data-style="Heading1.Char"');
-            run({ style: 'Body Text' });
-            expect(editor.getHTML()).toContain('data-style="Heading1.Char"');
+            // A style id is any text a file can hold, as the server takes them. The signs of a page in it stay text.
+            for (const id of ['Heading1.Char', 'Body Text', '\u0426\u0438\u0442\u0430\u0442\u0430', 'Quote"><script>x</script><p title="']) {
+                run({ style: id });
+                const page = new DOMParser().parseFromString(editor.getHTML(), 'text/html');
+                expect([...page.body.querySelectorAll('*')].map(one => [one.localName, one.getAttribute('data-style')]), id).toEqual([['p', id]]);
+            }
         });
     });
 });

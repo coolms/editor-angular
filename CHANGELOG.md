@@ -11,6 +11,15 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **The styles of a Word file stand in a panel beside the page**, as tiles with a sample of each, as a list or as samples only:
+  a press gives one to the paragraph the caret is in. The panel is `cms-side-panel` of `@coolms/core-angular`; how it was left
+  is kept for the person.
+- **A style chosen for a paragraph shows at once**: its letters, spacing, indent and alignment, where the server says them
+  (`inherited` and `shown...` of `paragraphStyles`). The letters stayed those of the old style until the file was opened again.
+  A link in the paragraph goes along and keeps its own colour.
+- **A paragraph its style centres stands in the middle** (`data-shown-align`), and the alignment buttons know it.
+- A style is chosen by any id a file can hold, also one with spaces or letters of another script.
+- **A line spacing is given to every selected cell** of a table. It went to the first of them alone.
 - **One toolbar row at every width**: what does not fit opens from "..." over the page, and nothing moves for it. A document's
   tools stand as in Word: Undo and Redo, which are new, the style, the font, the text, then lists and the rest; a message or a
   comment keeps its profile's order. The tools of a table and of a picture are rows of the same kind.

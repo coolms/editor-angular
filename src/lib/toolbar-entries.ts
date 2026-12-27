@@ -1,7 +1,7 @@
 import type { EditorToolbarNodeManifest } from './editor.types';
 
 /** The tools the editor draws itself, which no profile contributes: a select, a number, a colour are no icon buttons. */
-export type OwnTool = 'undo' | 'redo' | 'style' | 'family' | 'size' | 'ink' | 'highlight' | 'clear';
+export type OwnTool = 'undo' | 'redo' | 'style' | 'styles' | 'family' | 'size' | 'ink' | 'highlight' | 'clear';
 
 /** One tool of the toolbar row, and the group it stands with: a contributed button, or one of the editor's own. */
 export type ToolbarEntry =
@@ -22,7 +22,7 @@ const EDGES_PX = 8;
  */
 const DOCUMENT_ORDER: ReadonlyArray<readonly [group: string, keys: readonly string[]]> = [
     ['history', ['undo', 'redo']],
-    ['style', ['style']],
+    ['style', ['style', 'styles']],
     ['font', ['family', 'size']],
     ['text', ['format:bold', 'format:italic', 'format:underline', 'format:strike']],
     ['colour', ['ink', 'highlight', 'clear']],
@@ -61,7 +61,7 @@ export function toolbarEntries({ nodes, document, styles, width }: ToolbarOffer)
 }
 
 function own(styles: boolean): ToolbarEntry[] {
-    const kinds: readonly OwnTool[] = ['undo', 'redo', ...(styles ? (['style'] as const) : []), 'family', 'size', 'ink', 'highlight', 'clear'];
+    const kinds: readonly OwnTool[] = ['undo', 'redo', ...(styles ? (['style', 'styles'] as const) : []), 'family', 'size', 'ink', 'highlight', 'clear'];
 
     return kinds.map((kind) => ({ key: kind, group: kind, kind }));
 }
