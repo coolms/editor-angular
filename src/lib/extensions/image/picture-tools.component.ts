@@ -2,6 +2,7 @@ import { ChangeDetectionStrategy, Component, InjectionToken, inject } from '@ang
 import { CmsToolbarEntryDirective, CmsToolbarRowComponent } from '@coolms/core-angular';
 import type { Editor } from '@tiptap/core';
 import { NodeSelection } from '@tiptap/pm/state';
+import { drawnWithEditor } from '../drawn-with-editor';
 
 /** What the picture tools act on: the editor whose selected picture they change. */
 export const PICTURE_TOOLS_DATA = new InjectionToken<{ readonly editor: Editor }>('PICTURE_TOOLS_DATA');
@@ -60,6 +61,10 @@ export function selectedPicture(editor: Editor): { pos: number; attrs: Record<st
 })
 export class PictureToolsComponent {
     private readonly editor = inject(PICTURE_TOOLS_DATA).editor;
+
+    constructor() {
+        drawnWithEditor(this.editor);
+    }
 
     protected picture(): { pos: number; attrs: Record<string, unknown> } | null {
         return selectedPicture(this.editor);

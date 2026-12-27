@@ -21,6 +21,20 @@ predate this file would be a worse record than not having them.
 - **A line break inside a paragraph counts when pages are laid out**: the paragraph was counted one line short for each.
 - **The leader of a tab is drawn**: the dots, dashes or line up to its stop, as before the page number of a table of
   contents. The room of the tab was there and had no height in a document laid out in pages.
+- **A table is taken in the hand, as in Word**: left of a row and above a column the pointer is an arrow, a press selects the
+  row or the column and a drag several; a handle at the corner selects the whole table. A drag of that handle moves a table of
+  the text above or below other blocks, and a line shows where it will stand. Beside another table and at the end of the text it
+  gets an empty paragraph after it: a Word file draws two tables with nothing between them as one. The letters of all selected
+  cells look alike; those of the last one had the colour of selected text.
+- **The line between two columns, and the one under a row, follow the hand** at every zoom: what one column gains the next one
+  gives, and the other columns stay. The line went too far on a page drawn large and widened the table.
+- **The tools of a table and of a picture say what is selected now**: the height and the repeat of a row, and the size and the
+  words of a picture, stayed those of the row or the picture that was selected first.
+- **The table tools act on every selected row**: the height and the repeat on each page were set on one. Deleting every row or
+  every column deletes the table, also with one column or one row selected, and an indent given to a column leaves the cells beside it alone.
+- **The page stays under the hand**: the row of table tools came with the press and pushed the page down, so a drag over cells
+  began in another row than the one pressed.
+- **The handle at the margin drags a block again** and stands beside the page; a table has its own.
 - **The zoom only draws the page**: a document is laid out once, at 100%, and its zoom draws the finished page larger or
   smaller. The browser set the lines anew at every zoom, and a table could stand a few points elsewhere at one than at
   another. It is laid out again when its fonts arrive, when it changes, for other paper and on a screen of another ratio.

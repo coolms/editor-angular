@@ -1,5 +1,8 @@
 import type { Editor } from '@tiptap/core';
+import type { Node as PmNode } from '@tiptap/pm/model';
+import { CellSelection, isInTable, selectedRect } from '@tiptap/pm/tables';
 import type { CellAlign } from './table-cell';
+import { selectedRows, withHeight } from './table-places';
 
 /**
  * Generic in-table command vocabulary. The bubble-menu buttons and the
@@ -42,6 +45,18 @@ const ALIGN_BY_COMMAND: Partial<Record<TableCommand, CellAlign>> = {
 };
 
 /**
+ * Whether what is selected touches every row of its table, or every column: one column selected touches every row. A caret alone
+ * does where there is a single one; in a cell merged over all of them, the label at the side of a table, it stands for that cell.
+ */
+function touchesEvery(editor: Editor, what: 'row' | 'column'): boolean {
+    if (!isInTable(editor.state)) return false;
+    const { top, bottom, left, right, map } = selectedRect(editor.state);
+    if (!(editor.state.selection instanceof CellSelection)) return (what === 'row' ? map.height : map.width) === 1;
+
+    return what === 'row' ? top === 0 && bottom === map.height : left === 0 && right === map.width;
+}
+
+/**
  * Run a table command by name against the editor's current selection. Returns
  * the Tiptap command's own boolean (`false` = not applicable here, e.g. merge
  * with no multi-cell selection). Unknown commands warn + no-op.
@@ -63,8 +78,9 @@ export function runTableCommand(editor: Editor, command: string): boolean {
         case 'addRowAfter':     return chain.addRowAfter().run();
         case 'addColumnBefore': return chain.addColumnBefore().run();
         case 'addColumnAfter':  return chain.addColumnAfter().run();
-        case 'deleteRow':       return chain.deleteRow().run();
-        case 'deleteColumn':    return chain.deleteColumn().run();
+        // Every row of a table, or every column, is the table, as in Word: the stock commands do nothing then.
+        case 'deleteRow':       return (touchesEvery(editor, 'row') ? chain.deleteTable() : chain.deleteRow()).run();
+        case 'deleteColumn':    return (touchesEvery(editor, 'column') ? chain.deleteTable() : chain.deleteColumn()).run();
         case 'deleteTable':     return chain.deleteTable().run();
         case 'toggleHeaderRow': return chain.toggleHeaderRow().run();
         case 'mergeCells':      return chain.mergeCells().run();
@@ -75,99 +91,38 @@ export function runTableCommand(editor: Editor, command: string): boolean {
     }
 }
 
-/** The node name a row height lives on -- see {@link ../table/table-row}. */
-const TABLE_ROW = 'tableRow';
-
-/**
- * The height stated on the row the caret is in, in points, or null for none.
- *
- * Walks OUT from the selection rather than searching the table: a nested table
- * puts two `tableRow` ancestors on the path, and the caret belongs to the
- * innermost, which is the first one found going up.
- */
+/** The height stated on the selected rows, in points; null where none states one or they differ. Without a selection of cells: the caret's row. */
 export function currentRowHeight(editor: Editor): number | null {
-    const $from = editor.state.selection.$from;
-    for (let depth = $from.depth; depth > 0; depth--) {
-        if (TABLE_ROW === $from.node(depth).type.name) {
-            const height = ($from.node(depth).attrs as { height?: number | null }).height;
+    const heights = selectedRows(editor.state).map(({ node }) => node.attrs['height'] as number | null);
+    const [first] = heights;
 
-            return 'number' === typeof height && height > 0 ? height : null;
-        }
-    }
-
-    return null;
+    return typeof first === 'number' && first > 0 && heights.every((height) => height === first) ? first : null;
 }
 
-/** Whether the caret's row repeats at the top of every page. */
+/** Whether every selected row, or the caret's, repeats at the top of every page. */
 export function currentRowRepeatsHeader(editor: Editor): boolean {
-    const $from = editor.state.selection.$from;
-    for (let depth = $from.depth; depth > 0; depth--) {
-        if (TABLE_ROW === $from.node(depth).type.name) {
-            return true === ($from.node(depth).attrs as { repeatHeader?: boolean }).repeatHeader;
-        }
-    }
+    const rows = selectedRows(editor.state);
 
-    return false;
+    return rows.length > 0 && rows.every(({ node }) => node.attrs['repeatHeader'] === true);
 }
 
-/**
- * Turn the caret's row into one that repeats on every page, or back.
- *
- * On the ROW, like the height and for the same reason: `w:tblHeader` is one
- * fact about the whole row, and `setCellAttribute` would write it to each cell
- * of the selection instead -- a place the model has nowhere to put it.
- */
-export function setRowRepeatHeader(editor: Editor, repeat: boolean): boolean {
+/** Gives every selected row, or the caret's, these attributes: a height and a repeat are facts of a row, not of its cells. */
+function setRows(editor: Editor, attrs: (row: PmNode) => Record<string, unknown>): boolean {
     const { state, view } = editor;
-    const $from = state.selection.$from;
+    const rows = selectedRows(state);
+    if (rows.length === 0) return false;
+    const tr = state.tr;
+    for (const { pos, node } of rows) tr.setNodeMarkup(pos, undefined, attrs(node));
+    view.dispatch(tr);
 
-    for (let depth = $from.depth; depth > 0; depth--) {
-        const node = $from.node(depth);
-        if (TABLE_ROW !== node.type.name) {
-            continue;
-        }
-
-        view.dispatch(state.tr.setNodeMarkup($from.before(depth), undefined, {
-            ...node.attrs,
-            repeatHeader: repeat,
-        }));
-
-        return true;
-    }
-
-    return false;
+    return true;
 }
 
-/**
- * Set or clear the caret's row height, in points.
- *
- * Not a `setCellAttribute`: that writes to every cell of the selection, and a
- * height belongs to the ROW -- one number for the whole of it, which is also how
- * `w:trHeight` is stated. `setNodeMarkup` on the row node is the equivalent one
- * level up.
- */
-export function setRowHeight(editor: Editor, points: number | null): boolean {
-    const { state, view } = editor;
-    const $from = state.selection.$from;
+/** Makes the selected rows repeat at the top of every page, or no longer. */
+export const setRowRepeatHeader = (editor: Editor, repeat: boolean): boolean => setRows(editor, (row) => ({ ...row.attrs, repeatHeader: repeat }));
 
-    for (let depth = $from.depth; depth > 0; depth--) {
-        const node = $from.node(depth);
-        if (TABLE_ROW !== node.type.name) {
-            continue;
-        }
-
-        // Null CLEARS, which is the only way back to "as tall as the
-        // tallest cell" -- there is no separate button for unset.
-        const height = null !== points && points > 0 ? points : null;
-        // A row sized to its content alone would ignore the height it is given; an exact one stays exact.
-        const heightRule = null !== height && 'exact' === node.attrs['heightRule'] ? 'exact' : null;
-        view.dispatch(state.tr.setNodeMarkup($from.before(depth), undefined, { ...node.attrs, height, heightRule }));
-
-        return true;
-    }
-
-    return false;
-}
+/** Sets the height of the selected rows in points; null clears it, and the rows are as tall as their tallest cell again. */
+export const setRowHeight = (editor: Editor, points: number | null): boolean => setRows(editor, (row) => withHeight(row, points));
 
 /** One bubble-menu button. `icon` is a bootstrap-icons class suffix. */
 export interface TableMenuButton {

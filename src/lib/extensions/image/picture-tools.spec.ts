@@ -59,6 +59,25 @@ describe("a picture's own tools", () => {
         expect(q('picture-tools')).toBeNull();
     });
 
+    it('shows the size and the words of the picture that is selected now, also straight after another one', async () => {
+        fixture = TestBed.createComponent(CoolmsEditorComponent);
+        document.body.appendChild(fixture.nativeElement as HTMLElement);
+        fixture.componentRef.setInput('profile', 'document');
+        fixture.componentRef.setInput('preserveDocumentFormatting', true);
+        const picture = (alt: string, width: number, height: number): string => `<p><img src="data:image/png;base64,iVBORw0KGgo=" alt="${alt}" width="${width}" height="${height}"></p>`;
+        fixture.componentInstance.content.set(picture('A map', 200, 100) + picture('A chart', 90, 60));
+        fixture.detectChanges();
+        await settle();
+        const editor = (fixture.componentInstance as unknown as { tiptap: Editor }).tiptap, places: number[] = [], said: string[][] = [];
+        editor.state.doc.descendants((node, pos) => { if (node.type.name === 'image') places.push(pos); });
+        for (const at of places) {
+            editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, at)));
+            await settle();
+            said.push(['picture-width', 'picture-height', 'picture-alt'].map((name) => q(name)!.value));
+        }
+        expect(said).toEqual([['200', '100', 'A map'], ['90', '60', 'A chart']]);
+    });
+
     it('keeps the link on a picture, given back as it came and after a new width', async () => {
         const LINK: EditorToolbarNodeManifest = { ...BOLD, id: 'insert:link', label: 'Link', actionParams: { mark: 'link' }, extensions: ['link'] };
         TestBed.overrideProvider(EDITOR_MANIFEST_PROVIDER, {

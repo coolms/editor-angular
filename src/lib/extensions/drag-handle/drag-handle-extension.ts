@@ -3,6 +3,8 @@ import { NodeSelection, Plugin, PluginKey } from '@tiptap/pm/state';
 import type { EditorView } from '@tiptap/pm/view';
 
 const DRAG_HANDLE_KEY = new PluginKey('coolmsDragHandle');
+/** How far left of the page the handle stands: its own width and a little more. */
+const HANDLE_ROOM_PX = 20;
 
 /**
  * Left-gutter drag handle for reordering top-level blocks. A
@@ -51,11 +53,9 @@ class DragHandleController {
         el.innerHTML = '<i class="bi bi-grip-vertical"></i>';
         el.style.display = 'none';
 
-        // Clicking selects the whole block (handy before delete / cut).
-        el.addEventListener('mousedown', (e) => {
-            e.preventDefault();
-            this.selectTarget();
-        });
+        // Clicking selects the whole block (handy before delete / cut). On the click and not on the press: an answered press
+        // keeps the browser from beginning the drag.
+        el.addEventListener('click', () => this.selectTarget());
         el.addEventListener('dragstart', (e) => this.startDrag(e));
         el.addEventListener('dragend', () => { this.view.dragging = null; });
         return el;
@@ -72,6 +72,8 @@ class DragHandleController {
         // editor: keep the current handle so the user can reach it. Only an
         // actual `mouseleave` of the container hides it.
         if (!block) return;
+        // A table has a handle of its own at its corner (table-hands).
+        if (block.matches('table, .tableWrapper')) { this.hide(); return; }
 
         const pos = this.posBeforeBlock(block);
         if (pos === null) { this.hide(); return; }
@@ -81,6 +83,8 @@ class DragHandleController {
         const containerRect = this.container.getBoundingClientRect();
         const top = blockRect.top - containerRect.top + this.container.scrollTop;
         this.handle.style.top = `${Math.max(0, top)}px`;
+        // Beside the page, which on a wide desk begins far from its edge.
+        this.handle.style.left = `${Math.max(0, this.view.dom.getBoundingClientRect().left - containerRect.left - HANDLE_ROOM_PX)}px`;
         this.handle.style.display = 'flex';
     }
 

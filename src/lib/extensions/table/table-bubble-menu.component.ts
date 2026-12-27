@@ -11,6 +11,7 @@ import {
     type TableMenuButton,
 } from './table-commands';
 import { setCellBorders, setCellShading, type BorderPreset } from './cell-borders';
+import { drawnWithEditor } from '../drawn-with-editor';
 
 /** Data handed to the table tools when the editor draws them. */
 export interface TableBubbleMenuData {
@@ -166,6 +167,10 @@ export class TableBubbleMenuComponent {
     ];
     protected lineWidth = 4;
     protected lineColour = '000000';
+
+    constructor() {
+        drawnWithEditor(this.data.editor);
+    }
 
     protected applyBorders(preset: string): void {
         if (!this.PRESETS.some(p => p.value === preset)) return;

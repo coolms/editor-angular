@@ -1,6 +1,7 @@
 import { tableFloatAttribute } from './table-float';
 import { tableFloatPlugin } from './table-float-plugin';
 import { tableFromFilePlugin } from './table-from-file';
+import { tableHandsPlugin } from './table-hands';
 import { insertColumn, insertRow } from './table-more';
 import { Table } from '@tiptap/extension-table';
 
@@ -76,7 +77,8 @@ const numberAttribute = (key: string, attribute: string) => ({
  */
 export const CmsTable = Table.extend({
     addProseMirrorPlugins() {
-        return [...(this.parent?.() ?? []), tableFromFilePlugin(), tableFloatPlugin()];
+        // Before the stock ones, or a press on a row or a line would begin a selection of text.
+        return [tableHandsPlugin(), ...(this.parent?.() ?? []), tableFromFilePlugin(), tableFloatPlugin()];
     },
 
     /** Over the stock ones, so Tab in the last cell makes the same row as the menu does. */

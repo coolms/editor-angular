@@ -1037,6 +1037,29 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
         }
         .cms-drag-handle:hover { opacity: 1; background: var(--cms-border-light); color: var(--cms-text); }
         .cms-drag-handle:active { cursor: grabbing; }
+        /* The handle at the corner of a table and the line that shows where a hand puts something: over the page, in the
+           pixels of the screen, so that neither grows with the zoom. */
+        .cms-table-hands { position: absolute; left: 0; top: 0; width: 0; height: 0; z-index: 4; }
+        .cms-table-hands__guide { position: absolute; box-sizing: border-box; pointer-events: none; }
+        .cms-table-hands__guide[data-way="down"] { border-left: 2px solid var(--cms-accent); margin-left: -1px; }
+        .cms-table-hands__guide[data-way="across"] { border-top: 2px solid var(--cms-accent); margin-top: -1px; }
+        .cms-table-hands__handle {
+            position: absolute; display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; padding: 0;
+            border: 1px solid var(--cms-border); border-radius: var(--cms-radius-sm, 4px); background: var(--cms-surface); color: var(--cms-text-muted);
+            font-size: 11px; line-height: 1; cursor: pointer; touch-action: none; user-select: none;
+        }
+        .cms-table-hands__handle:hover { color: var(--cms-text); border-color: var(--cms-accent); }
+        .cms-table-hands__handle[data-moves] { cursor: move; }
+        .cms-table-hands :is(.cms-table-hands__guide, .cms-table-hands__handle)[hidden] { display: none; }
+        /* What the pointer is over at the edges of a table (table-hands): the arrows of Word for a row and a column,
+         * drawn here because no browser has them, and the usual ones for a line that can be moved. */
+        .cms-editor__mount[data-table-pointer="row"] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Cpath d='M14 1v12l-3-3-2 5-2-1 2-5H5z' stroke='%23fff'/%3E%3C/svg%3E") 14 1, e-resize; }
+        .cms-editor__mount[data-table-pointer="column"] { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16'%3E%3Cpath d='M6.5 1h3v8H13l-5 6-5-6h3.5z' stroke='%23fff'/%3E%3C/svg%3E") 8 15, s-resize; }
+        .cms-editor__mount[data-table-pointer="column-line"] { cursor: col-resize; }
+        .cms-editor__mount[data-table-pointer="row-line"] { cursor: row-resize; }
+        .cms-editor__mount[data-table-pointer="table"] { cursor: move; }
+        /* As large as a finger, and drawn no larger. */
+        @media (pointer: coarse) { .cms-table-hands__handle::after { content: ""; position: absolute; inset: -12px; } }
         .cms-editor__mount .ProseMirror {
             outline: none;
             min-height: 100%;
@@ -1424,7 +1447,7 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
             /* Tiptap @tiptap/extension-table editor styles. Mirror the
              * gridLayout colour hierarchy: gray dashed cell borders by
              * default, orange tint on hover, full orange highlight on
-             * Tiptap's selectedCell class and the column-resize-handle.
+             * Tiptap's selectedCell class.
              * The package ships behaviour only — without these rules
              * tables render border-less in the editor. Production
              * rendering uses whatever the theme provides.
@@ -1469,6 +1492,9 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
              * shortcuts). The ::after overlay is the canonical pattern from
              * Tiptap's own examples — sits above the cell content but below
              * the resize handle. */
+            /* The browser holds the text of one of these cells selected, and
+             * would draw it in the colours of selected text beside the others. */
+            table .selectedCell::selection, table .selectedCell *::selection { background: transparent; color: currentColor; }
             table .selectedCell::after {
                 content: '';
                 position: absolute;
@@ -1478,32 +1504,6 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
                 pointer-events: none;
                 z-index: 2;
             }
-            /* Tiptap's resize handle: rendered as an empty div on the cell.
-             *
-             * Reported as "cursor over cell border looks like caret",
-             * and it did: a 4px saturated bar, per-cell so it broke into
-             * segments, has exactly a caret's proportions and turns up where an
-             * insertion point plausibly would. Now 2px and full-bleed top and
-             * bottom, so the segments in a column JOIN into one continuous line
-             * down the table — a caret is never table-tall, which is the signal
-             * that separates the two at a glance. Solid rather than 55% mixed
-             * because half the ink at half the width would stop being findable,
-             * which is what the previous note was protecting.
-             *
-             * Narrowing the paint does NOT narrow the target: the handle is
-             * pointer-events:none and ProseMirror decides grabbing from the
-             * pointer's distance to the cell edge, not from this box. The mouse
-             * cursor is already handled by the resize-cursor rule below. */
-            table .column-resize-handle {
-                position: absolute;
-                top: -1px;
-                right: -1px;
-                bottom: -1px;
-                width: 2px;
-                background: var(--cms-accent);
-                pointer-events: none;
-            }
-            &.resize-cursor { cursor: col-resize; }
 
             /* A document's picture: framed while selected, with a corner to
              * pull on either side where the document can be changed. */
@@ -1719,6 +1719,10 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
     /** The picture tools' injector while a picture of an editable document is selected, else null: the row is drawn exactly then. */
     protected pictureRow(): Injector | null {
         this.stateTick();
+        return this.rowsShown.picture = this.pressing ? this.rowsShown.picture : this.pictureToolsNow();
+    }
+
+    private pictureToolsNow(): Injector | null {
         const editor = this.tiptap;
         if (!editor || this.readOnly() || this.sourceMode() || !editor.isEditable || !this.preserveDocumentFormatting()) return null;
         if (selectedPicture(editor) === null) return null;
@@ -1739,6 +1743,17 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
      */
     protected tableRow(): Injector | null {
         this.stateTick();
+        return this.rowsShown.table = this.pressing ? this.rowsShown.table : this.tableToolsNow();
+    }
+
+    /**
+     * The rows of tools as last shown. While a button is held down on the page they stay as they are: a row that comes with
+     * the press moves the page under the hand, and a drag over cells began in another row than the one pressed.
+     */
+    private readonly rowsShown: { table: Injector | null; picture: Injector | null } = { table: null, picture: null };
+    private pressing = false;
+
+    private tableToolsNow(): Injector | null {
         const editor = this.tiptap;
         if (!editor || this.readOnly() || this.sourceMode() || !editor.isEditable) return null;
         if (!editor.extensionManager.extensions.some(e => e.name === 'tableControls')) return null;
@@ -1974,6 +1989,36 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             // A desk that is new, as after the source, stands at its beginning, whatever page the old one stood at.
             untracked(() => { this.turnedTo = null; this.followScroll(); });
             onCleanup(() => scroller.removeEventListener('scroll', follow));
+        });
+
+        // A press on the page holds the rows of tools as they are, and a row that comes or goes above the page leaves the
+        // page where it stands on the screen: the pane scrolls by as much as it was moved, in the same frame. Only while the
+        // person is in the page: a file whose first thing is a table opens at its beginning.
+        effect((onCleanup) => {
+            const scroller = this.scroller()?.nativeElement;
+            if (undefined === scroller) return;
+            const press = (): void => { this.pressing = true; };
+            const release = (): void => {
+                if (!this.pressing) return;
+                this.pressing = false;
+                this.stateTick.update((t: number) => t + 1);
+            };
+            const rowsAbove = (): number => [...scroller.parentElement?.querySelectorAll<HTMLElement>('.cms-editor__table-row') ?? []].reduce((sum, row) => sum + row.offsetHeight, 0);
+            let above = rowsAbove();
+            const moved = new ResizeObserver(() => {
+                const by = rowsAbove() - above;
+                above += by;
+                if (by !== 0 && scroller.contains(document.activeElement)) scroller.scrollTop += by;
+            });
+            moved.observe(scroller);
+            scroller.addEventListener('pointerdown', press, true);
+            for (const end of ['pointerup', 'pointercancel', 'blur']) window.addEventListener(end, release);
+            onCleanup(() => {
+                moved.disconnect();
+                scroller.removeEventListener('pointerdown', press, true);
+                for (const end of ['pointerup', 'pointercancel', 'blur']) window.removeEventListener(end, release);
+                this.pressing = false;
+            });
         });
     }
 
@@ -2669,9 +2714,6 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                 if (null === source) continue;
 
                 const clone = source.cloneNode(true) as HTMLElement;
-                for (const handle of Array.from(clone.querySelectorAll('.column-resize-handle'))) {
-                    handle.remove();
-                }
                 for (const cell of Array.from(clone.querySelectorAll('.selectedCell'))) {
                     cell.classList.remove('selectedCell');
                 }
