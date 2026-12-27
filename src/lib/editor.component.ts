@@ -47,6 +47,7 @@ import { createHeldText } from './extensions/held-text/held-text-extension';
 import { leftOut } from './left-out';
 import { NARROW_PX, toolbarEntries, type ToolbarEntry } from './toolbar-entries';
 import { EditorExtensionRegistry } from './registry/editor-extension-registry';
+import { linkAsRead } from './extensions/link/cms-link';
 import { uniqueByName } from './registry/unique-by-name';
 import type { BorderStyle, FontCatalogue } from '@coolms/document-engine';
 import { faceIsLoaded, loadDocumentFonts, loadFontManifest } from './pagination/document-fonts';
@@ -3549,7 +3550,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             // Profile units first, then the always-on ones, one unit per name
             // with the first of a name kept: a unit the profile configured is
             // never replaced by an always-on default of the same name.
-            extensions: uniqueByName([...tiptapUnits, ...uxUnits]),
+            extensions: uniqueByName([...(compares ? tiptapUnits.map(linkAsRead) : tiptapUnits), ...uxUnits]),
             content:    initialContent,
             // A document's spaces are its own: several in a row, one at the end. A page is read as HTML reads it.
             parseOptions: { preserveWhitespace: this.preserveDocumentFormatting() },

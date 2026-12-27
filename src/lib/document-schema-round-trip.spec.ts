@@ -21,7 +21,7 @@ import { Plugin } from '@tiptap/pm/state';
 
 import Code from '@tiptap/extension-code';
 import { CalloutNode } from './extensions/callout/callout-node';
-import { cmsLink } from './extensions/link/cms-link';
+import { cmsLink, linkAsRead } from './extensions/link/cms-link';
 import { MathNode } from './extensions/math/math-node';
 import { CmsTextAlignExtension } from './extensions/align/text-align-extension';
 import { createCoolmsCodeBlock } from './extensions/code-block/code-block-lowlight';
@@ -791,8 +791,11 @@ describe('a link in the text', () => {
     ];
     const ALLOWED = ['https://example.test/a', 'http://example.test/', 'mailto:a@example.test', 'tel:+15550100', '/about', 'about/team', '#hours'];
     let editor: Editor;
+    /** The link as it comes from the registry; a stored template has it read as it stands. */
+    let reading: typeof linkAsRead;
 
     beforeEach(() => {
+        reading = (unit) => unit;
         TestBed.configureTestingModule({ providers: [provideCoolmsEditor()] });
     });
     afterEach(() => editor?.destroy());
@@ -800,7 +803,7 @@ describe('a link in the text', () => {
     /** The link the editor itself is given, by its name in the registry. */
     async function open(html: string, ...more: (Mark | Node)[]): Promise<Editor> {
         await TestBed.inject(ApplicationInitStatus).donePromise;
-        const link = TestBed.inject(EditorExtensionRegistry).resolve(['link']);
+        const link = TestBed.inject(EditorExtensionRegistry).resolve(['link']).map((unit) => reading(unit));
         editor = new Editor({ extensions: [Document, Paragraph, Text, ...more, ...link], content: html });
         return editor;
     }
@@ -822,6 +825,28 @@ describe('a link in the text', () => {
         editor.commands.selectAll();
         expect(editor.commands.setLink({ href: address })).toBe(false);
         expect(editor.getHTML()).toBe('<p>words</p>');
+    });
+
+    describe('of a stored template', () => {
+        beforeEach(() => {
+            reading = linkAsRead;
+        });
+
+        it.each(ALLOWED)('to %s comes back as it was read', async (address) => {
+            await open(linked(address));
+            expect(editor.getHTML()).toBe(linked(address));
+        });
+
+        it.each(REFUSED)('is neither read nor made, and written without its address: %s', async (_name, address) => {
+            await open(linked(address));
+            expect(editor.getHTML(), 'read').toBe('<p>x</p>');
+            editor.commands.selectAll();
+            expect(editor.commands.setLink({ href: address }), 'made').toBe(false);
+            expect(editor.getHTML()).toBe('<p>x</p>');
+            // This one asks nobody, so what is written has to.
+            editor.commands.setMark('link', { href: address });
+            expect(hrefs(), 'written').toEqual(['']);
+        });
     });
 
     const picture = '<img src="data:image/png;base64,iVBORw0KGgo=">';
@@ -926,10 +951,8 @@ describe('a text the editor cannot give back whole', () => {
         ['b and i, and one mark inside the other', '<p><b>a <i>b</i></b><del>c</del></p>', '<p><strong>a </strong><em><strong>b</strong></em><s>c</s></p>'],
         ['an empty paragraph', '<p>One</p><p></p><p><br></p>', '<p>One</p>'],
         ['a line break at the end of a block', '<p>One<br></p>', '<p>One</p>'],
-        ['an element around words that says nothing of them', '<p>One <span>two</span></p>', '<p>One two</p>'],
         ['the first words of an item and of a cell in a paragraph of their own', '<ul><li>One<ul><li>Two</li></ul></li></ul><table><tr><th>Three</th></tr></table>', '<ul><li><p>One</p><ul><li><p>Two</p></li></ul></li></ul><table><tbody><tr><th><p>Three</p></th></tr></tbody></table>'],
         ['the columns and the width the editor gives a table', '<table><tr><td>One</td></tr></table>', '<table data-border-color="" style="min-width: 25px;"><colgroup><col style="min-width: 25px;"></colgroup><tbody><tr><td><p>One</p></td></tr></tbody></table>'],
-        ['what the editor says of every link', '<p><a href="/x">One</a></p>', '<p><a target="_blank" rel="noopener noreferrer nofollow" href="/x">One</a></p>'],
         ['a link the editor takes apart', '<p><a href="/x">One<b>two</b></a></p>', '<p><a href="/x">One</a><strong><a href="/x">two</a></strong></p>'],
         ['a table with one body, named or not', '<table><thead><tr><th>One</th></tr></thead><tr><td>Two</td></tr></table>', '<table><thead><tr><th>One</th></tr></thead><tbody><tr><td>Two</td></tr></tbody></table>'],
         ['line ends of another system', '<p>One</p>\r\n<pre><code>a\r\n  b</code></pre>', '<p>One</p><pre><code>a\n  b</code></pre>'],
@@ -955,7 +978,7 @@ describe('a text the editor cannot give back whole', () => {
         ['a script, its words unread', '<p>One</p><script>if (a < b) { c(); }</script>', '<p>One</p>', ['<script>']],
         ['a comment', '<!-- keep --><p>One</p>', '<p>One</p>', ['<!-- -->']],
         ['an icon, which has no text', '<p><i class="bi bi-star"></i> One</p>', '<p>One</p>', ['<em>', 'class bi', 'class bi-star']],
-        ['a class of words in a line', '<p>One <span class="hot">two</span></p>', '<p>One two</p>', ['class hot']],
+        ['a class of words in a line', '<p>One <span class="hot">two</span></p>', '<p>One two</p>', ['<span>', 'class hot']],
         ['one of three marks of a template', '<p>{var:a} {var:a} {var:a}</p>', '<p>{var:a} {var:a}</p>', ['{var:a}']],
         ['two of a kind, counted', '<div><div><p>One</p></div></div>', '<p>One</p>', ['<div> 2 times']],
         ['a widget', '<p>One</p>{widget:media:42}', '<p>One</p>', ['{widget:media:42}']],
@@ -976,7 +999,7 @@ describe('a text the editor cannot give back whole', () => {
         ['a mark shown in a program', '<pre><code>a\n&#123;include:`b`}</code></pre>', '<pre><code>a\n{include:`b`}</code></pre>', ['&#123;']],
         ['a mark shown in an attribute', '<p title="&#123;css}">One</p>', '<p title="{css}">One</p>', ['title &#123;css}']],
         ['a mark shown with two braces', '<p>{{var:a}}</p>', '<p>{var:a}</p>', ['{{', '}}']],
-        ['a mark in a brace that two braces would show', '<p>{<span>{var:a}</span>}</p>', '<p>{{var:a}}</p>', ['{var:a}']],
+        ['a mark in a brace that two braces would show', '<p>{<span>{var:a}</span>}</p>', '<p>{{var:a}}</p>', ['{var:a}', '<span>']],
         ['a style of a template', '{css}\n.a { top: 0; }\n{endcss}\n<p>One</p>', '<p>{css} .a { top: 0; } {endcss}</p><p>One</p>', ['{css}']],
         ['a program of a template', '<p>{js}a > b{endjs}</p>', '<p>{js}a &gt; b{endjs}</p>', ['{js}']],
         ['a comment of a template that names a style', '<p>{comment}\n {css} & {endcomment}One</p>', '<p>{comment}\n {css} &amp; {endcomment}One</p>', ['{comment}']],
@@ -1007,6 +1030,10 @@ describe('a text the editor cannot give back whole', () => {
         ['a text that stood in no paragraph', '{include:head}', '<p>{include:head}</p>', ['the way it is written']],
         ['a paragraph in a part that stood without one', '<section>One</section>', '<section><p>One</p></section>', ['the way it is written']],
         ['a class on the paragraph around an item', '<ul><li>One</li></ul>', '<ul><li><p class="x">One</p></li></ul>', ['the way it is written']],
+        ['an element around words that says nothing of them', '<p>One <span>two</span></p>', '<p>One two</p>', ['<span>']],
+        ['a place that is only drawn on', '<p><i></i>One<span></span></p>', '<p>One</p>', ['<em>', '<span>']],
+        ['a window a link did not name', '<p><a href="/x">One</a></p>', '<p><a target="_blank" href="/x">One</a></p>', ['the way it is written']],
+        ['what a link is to the page, said by nobody', '<p><a href="/x">One</a></p>', '<p><a rel="nofollow" href="/x">One</a></p>', ['the way it is written']],
         ['a title a link did not have', '<p><a href="/x">One</a></p>', '<p><a href="/x" title="X">One</a></p>', ['the way it is written']],
         ['a width a table did not have', '<table><tr><td>One</td></tr></table>', '<table style="width: 100%"><tbody><tr><td>One</td></tr></tbody></table>', ['the way it is written']],
         ['a class that was not there', '<p>One</p>', '<p class="x">One</p>', ['the way it is written']],
@@ -1057,6 +1084,27 @@ describe('a text the editor cannot give back whole', () => {
         const { root, editable } = await open('<p>Dear <b>{var:name}</b></p>\n<p>One</p>');
         expect(editable()).toBe('true');
         expect(line(root)).toBeNull();
+    });
+
+    /** The editor of an open text, to change it as a press of a tool does. */
+    const editorOf = (fixture: ComponentFixture<CoolmsEditorComponent>): Editor => (fixture.componentInstance as unknown as { tiptap: Editor }).tiptap;
+
+    it('keeps what a link says of its window and gives a new one what the editor gives, in a template', async () => {
+        const stored = '<p><a href="/x">One</a> <a target="_self" rel="author" href="/y">two</a> three</p>';
+        const { fixture, editable } = await open(stored, { nodes: [button('link:set', 'own.none', ['link'])] });
+        expect(editable()).toBe('true');
+        const editor = editorOf(fixture), end = editor.state.doc.content.size - 1;
+        editor.chain().setTextSelection({ from: end - 5, to: end }).setLink({ href: '/z' }).run();
+        expect(fixture.componentInstance.content()).toBe(stored.replace('three', '<a target="_blank" rel="noopener noreferrer nofollow" href="/z">three</a>'));
+        editor.chain().setTextSelection(2).extendMarkRange('link').setLink({ href: '/w' }).run();
+        expect(fixture.componentInstance.content(), 'another address, and still no window').toContain('<p><a href="/w">One</a>');
+    });
+
+    it('gives every link of a message what the editor gives', async () => {
+        const { fixture } = await open('<p><a href="/x">One</a> two</p>', { nodes: [button('link:set', 'own.none', ['link'])], inputs: { contentAdapter: null } });
+        const editor = editorOf(fixture);
+        editor.commands.insertContentAt(editor.state.doc.content.size - 1, ' more');
+        expect(fixture.componentInstance.content()).toContain('<a target="_blank" rel="noopener noreferrer nofollow" href="/x">One</a>');
     });
 
     it('opens a template it would harm for reading only, names what would go, and leaves the text as it was', async () => {

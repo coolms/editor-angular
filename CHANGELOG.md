@@ -27,6 +27,9 @@ predate this file would be a worse record than not having them.
   section or a plain picture lost it silently at the first save. The two texts have to be the same, one thing after the other, and
   the marks of a template sign for sign: a brace written as an entity, which shows a mark, is not the brace that makes one. What the
   editor adds to every table, link and list item is let pass by name.
+- **A link of a stored template keeps what it says of its window**: `target` and `rel` come back as they were read, and a link that
+  names neither is given neither. Every link of a text got a new window and `nofollow` at its first save, whoever had written it. A
+  link made in the editor gets them as before, and so does every link of a message or a comment.
 - **A table is taken in the hand, as in Word**: left of a row and above a column the pointer is an arrow, a press selects the
   row or the column and a drag several; a handle at the corner selects the whole table. A drag of that handle moves a table of
   the text above or below other blocks, and a line shows where it will stand. Beside another table and at the end of the text it
