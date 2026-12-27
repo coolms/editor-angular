@@ -599,7 +599,11 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
              * than at another. A transform leaves the box of 100% behind, so
              * the margins below take off, or add, what the drawn page has less
              * or more of: the desk scrolls exactly as far as the pages go.
+             * The floating tables have to be the text's own for that: else
+             * the desk holds them, as high as they are at 100%, and goes on
+             * far under the last of the small pages.
              * NO BACKTICKS IN HERE: this is a JS template literal. */
+            display: flow-root;
             transform: scale(var(--cms-page-zoom, 1));
             transform-origin: 0 0;
             /* The DOCUMENT's own margins, written to the host by the geometry

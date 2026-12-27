@@ -210,6 +210,20 @@ describe('a document of several pages', () => {
         }
     });
 
+    it('scrolls no further for a floating table: the desk ends under the last page at every zoom', async () => {
+        const rows = Array.from({ length: 12 }, (_row, n) => `<tr>${CELL(`Beside ${n + 1}`)}</tr>`).join('');
+        editor().commands.insertContentAt(editor().state.doc.content.size, `<table data-float="h:margin xspec:right v:text y:0"><tbody>${rows}</tbody></table><p>The text beside it</p>`);
+        (fixture.componentInstance as unknown as { repaginate(): void }).repaginate();
+        await settle();
+        const floating = within('[data-floating]').at(-1);
+        expect(floating && getComputedStyle(floating).float, 'the subject').toMatch(/left|right/);
+        for (const zoom of [0.4, 0.75, 1, 1.9]) {
+            await show(zoom);
+            desk().scrollTop = desk().scrollHeight;
+            expect(desk().getBoundingClientRect().bottom - sheets().at(-1)!.bottom, `under the last page at ${zoom}`).toBeCloseTo(32, 0);
+        }
+    });
+
     it('finds the letter a pointer is over', async () => {
         for (const zoom of [0.5, 1.9]) {
             await show(zoom);
