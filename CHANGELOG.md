@@ -21,6 +21,10 @@ predate this file would be a worse record than not having them.
 - **A line break inside a paragraph counts when pages are laid out**: the paragraph was counted one line short for each.
 - **The leader of a tab is drawn**: the dots, dashes or line up to its stop, as before the page number of a table of
   contents. The room of the tab was there and had no height in a document laid out in pages.
+- **A text the editor cannot give back whole is opened for reading only**, with a line that names what a save would have lost: an
+  element, a class, a picture, a script. It holds for a stored template, which is written over its file; the source can still be
+  edited where the profile offers it, and shows the text as it is stored. `holdsBackLosses` turns it on or off. A template with a
+  section or a plain picture lost it silently at the first save.
 - **A table is taken in the hand, as in Word**: left of a row and above a column the pointer is an arrow, a press selects the
   row or the column and a drag several; a handle at the corner selects the whole table. A drag of that handle moves a table of
   the text above or below other blocks, and a line shows where it will stand. Beside another table and at the end of the text it

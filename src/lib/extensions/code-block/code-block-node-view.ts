@@ -118,6 +118,8 @@ export class CodeBlockLanguageNodeView {
             language: value,
         });
         this.editor.view.dispatch(tr);
+        // A change that was refused is not shown either.
+        this.select.value = this.currentLanguage();
         // Return focus to the code so the author keeps typing after picking.
         this.editor.view.focus();
     }

@@ -43,6 +43,8 @@ import { createSlashMenu } from './extensions/slash-menu/slash-menu-extension';
 import type { SlashCommandItem } from './extensions/slash-menu/slash-menu-types';
 import { EditorActionRegistry } from './registry/editor-action-registry';
 import { ZOOM_MAX, ZOOM_MIN, fitZoomFor } from './fit-zoom';
+import { createHeldText } from './extensions/held-text/held-text-extension';
+import { leftOut } from './left-out';
 import { NARROW_PX, toolbarEntries, type ToolbarEntry } from './toolbar-entries';
 import { EditorExtensionRegistry } from './registry/editor-extension-registry';
 import { uniqueByName } from './registry/unique-by-name';
@@ -116,6 +118,9 @@ const SHEET_GAP_PX = 24;
  * UI font here would look tidy and paginate differently.
  */
 const DOCUMENT_FONT_FAMILY = 'Carlito';
+
+/** How many of the parts a text would lose are named; the rest is a number. */
+const LOSSES_SAID = 5;
 
 /** 11pt, Word's default body size, in the millimetre-free unit CSS wants. */
 const DOCUMENT_FONT_SIZE = '11pt';
@@ -203,9 +208,18 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
     // Paged mode is a HOST class, not a wrapper element: with encapsulation
     // off, one class on the host gates every sheet rule below without adding a
     // box that the split-preview layout would then have to flatten too.
-    host: { '[class.cms-editor--paged]': 'paged()', '[class.cms-editor--read-only]': 'readOnly()', '[class.cms-editor--narrow]': 'narrow()' },
+    host: { '[class.cms-editor--paged]': 'paged()', '[class.cms-editor--read-only]': 'fixed()', '[class.cms-editor--narrow]': 'narrow()' },
     template: `
         <div class="cms-editor">
+            @if (heldBack(); as why) {
+                <div class="cms-editor__held" role="status" data-test="cms-editor-held">
+                    <i class="bi bi-lock" aria-hidden="true"></i>
+                    <span>{{ why }}</span>
+                    @if (offersSource()) {
+                        <button type="button" class="cms-btn cms-btn-sm" data-test="cms-editor-held-source" (click)="toggleSourceMode()">Edit the source</button>
+                    }
+                </div>
+            }
             <!-- One row, never two: what it has no room for opens from "..." at its end, the same tool either way. -->
             <cms-toolbar-row class="cms-editor__toolbar" label="Formatting" moreLabel="More formatting">
                 @for (entry of toolbar(); track entry.key) {
@@ -424,6 +438,14 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
                toolbar too so it lines up with the host's own loader. */
             position: relative;
         }
+        /* Above a text that is held back: why it is for reading only, and the way to its source. */
+        .cms-editor__held {
+            display: flex; flex-wrap: wrap; align-items: center; gap: var(--cms-space-2);
+            padding: var(--cms-space-2) var(--cms-space-3);
+            border-bottom: 1px solid var(--cms-info-subtle-border);
+            background: var(--cms-info-subtle); color: var(--cms-text); font-size: .875rem;
+        }
+        .cms-editor__held > span { flex: 1 1 16rem; overflow-wrap: anywhere; }
         /* Read only: the body is shown, and no formatting is offered. */
         .cms-editor--read-only .cms-editor__toolbar {
             display: none;
@@ -1650,6 +1672,33 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
      * these belong and where they are switched on.
      */
     readonly preserveDocumentFormatting = input<boolean>(false);
+
+    /**
+     * Whether a text this editor cannot give back whole is opened for reading only, with a line that says what would go.
+     * By itself so for a stored template, which is a text with a translation (`contentAdapter`): it is written over its
+     * file. A message or a comment is not held back.
+     */
+    readonly holdsBackLosses = input<boolean | null>(null);
+
+    /** What the text would lose by a save from here, as it was taken in last; null when that could not be found out. */
+    private readonly lost = signal<readonly string[] | null>([]);
+
+    /** Why the text is held back: what would go, the first few by name. Null while nothing is held back, and in the source, which keeps all. */
+    protected readonly heldBack = computed<string | null>(() => {
+        const lost = this.lost();
+        if (lost?.length === 0 || this.sourceMode()) return null;
+        if (lost === null) return 'What a save would keep of this text could not be found out, so it is open for reading only.';
+        const more = lost.length - LOSSES_SAID;
+
+        return `This editor cannot keep everything in this text, so it is open for reading only. It would lose ${more > 0 ? `${lost.slice(0, LOSSES_SAID).join(', ')} and ${more} more` : lost.join(', ')}.`;
+    });
+
+    /** Read only: the host says so, or a save would lose a part of the text. */
+    protected readonly fixed = computed<boolean>(() => this.readOnly() || this.heldBack() !== null);
+
+    /** Whether the source can be edited where the page cannot: the profile has the button for it, and the host lets write. */
+    protected readonly offersSource = computed<boolean>(() => !this.readOnly()
+        && (this.profileSlice()?.contributors ?? []).some((node) => node.actionType === 'editor.toggleSourceMode'));
     /**
      * A kept fragment's Remove was pressed: the host asks the person, and on yes calls `removeKeptFragment(id)`.
      * Nothing is removed until then.
@@ -1886,7 +1935,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                     this.toggleSourceMode();
                     return;
                 }
-                this.tiptap?.setEditable(!readOnly, false);
+                this.tiptap?.setEditable(!this.fixed(), false);
             });
         });
 
@@ -2055,6 +2104,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             cancelAnimationFrame(this.paginateFrame);
             this.paginateFrame = 0;
         }
+        this.round++;
         this.tiptap?.destroy();
     }
 
@@ -3350,7 +3400,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         this.content.set(text);
     }
 
-    private toggleSourceMode(): void {
+    protected toggleSourceMode(): void {
         if (this.sourceMode()) {
             // Source -> Visual: re-mount Tiptap with the (possibly edited)
             // storage content. mount() already pipes content through
@@ -3368,9 +3418,12 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             // the source view symmetric with what's actually persisted on
             // save and what arrives on the next load.
             if (this.tiptap) {
-                const html = this.tiptap.getHTML();
-                const adapter = this.contentAdapter();
-                this.content.set(adapter ? adapter.toStorage(html) : html);
+                // A text that is held back is shown as it is stored, never as this editor would write it.
+                if (this.lost()?.length === 0) {
+                    const html = this.tiptap.getHTML();
+                    const adapter = this.contentAdapter();
+                    this.content.set(adapter ? adapter.toStorage(html) : html);
+                }
                 this.tiptap.destroy();
                 this.tiptap = undefined;
             }
@@ -3378,13 +3431,21 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         }
     }
 
+    /** Counts the mounts: a text that comes from the adapter late is not put over a newer one. */
+    private round = 0;
+
     private async mount(): Promise<void> {
         if (this.sourceMode()) return;
         const host = this.editorMountRef?.nativeElement;
         if (!host) return;
 
         // Tear down any previous instance before re-mount (manifest swap, profile swap).
+        // Its text and what was found out about it go with it: until the new one stands there is no editor, and nothing
+        // to write into the source. A later round makes this one stop.
+        const round = ++this.round;
         this.tiptap?.destroy();
+        this.tiptap = undefined;
+        this.lost.set([]);
         host.innerHTML = '';
 
         const slice = this.profileSlice();
@@ -3408,6 +3469,10 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         for (const n of nodes) for (const e of n.extensions) names.add(e);
         const tiptapUnits = this.extensions.resolve(Array.from(names));
 
+        // Whether the text may not be written: before it is compared, and while it is held back.
+        let proven = false;
+        const closed = (): boolean => !proven || untracked(() => this.heldBack()) !== null;
+
  // Editor-wide UX extensions -- the `/`-command palette, the
         // drag-to-reorder gutter handle, and Word/Docs paste cleanup. Built here
         // rather than via the name registry because the slash palette needs
@@ -3417,6 +3482,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         // actually has slashable contributors (`slashItems()` is empty
         // otherwise -> the trigger never opens).
         const uxUnits = [
+            createHeldText(() => closed()),
             createSlashMenu({
                 items:    () => this.slashItems(),
                 onSelect: (node) => this.dispatchAction(node, null),
@@ -3471,6 +3537,12 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         const initialContent = adapter
             ? await adapter.toEditor(cleaned)
             : cleaned;
+        if (round !== this.round || untracked(() => this.sourceMode())) return;
+
+        // Closed until the text is proven, and as long as it is held back: a fault on the way leaves it closed.
+        const compares = untracked(() => this.holdsBackLosses()) ?? adapter !== null;
+        if (!compares) this.lost.set([]);
+        proven = !compares;
 
         this.tiptap = new Editor({
             element:    host,
@@ -3481,8 +3553,9 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             content:    initialContent,
             // A document's spaces are its own: several in a row, one at the end. A page is read as HTML reads it.
             parseOptions: { preserveWhitespace: this.preserveDocumentFormatting() },
-            editable:   !untracked(() => this.readOnly()),
+            editable:   proven && !untracked(() => this.fixed()),
             onUpdate:   ({ editor }: { editor: Editor }) => {
+                if (closed()) return;
                 const html = editor.getHTML();
                 const stored = adapter ? adapter.toStorage(html) : html;
                 // Recorded BEFORE the write, so the effect the write wakes sees
@@ -3497,6 +3570,19 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             },
             onSelectionUpdate: () => this.stateTick.update((t: number) => t + 1),
         });
+
+        // Before anybody can write: what this editor makes of the text is held against the text itself.
+        if (compares) {
+            try {
+                const html = this.tiptap.getHTML();
+                this.lost.set(leftOut(stored, adapter ? adapter.toStorage(html) : html));
+            } catch (fault) {
+                this.lost.set(null);
+                console.error('The editor could not compare a text with what it would write.', fault);
+            }
+            proven = true;
+        }
+        this.tiptap.setEditable(!untracked(() => this.fixed()), false);
 
         // Bump once on mount. `tiptap` is a plain field, so nothing that reads
         // it is reactive until the tick moves -- without this the page counter
@@ -3519,7 +3605,8 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         this.formFieldEditListener = (event: Event) => {
             const ce = event as CustomEvent<FormFieldEditEventDetail>;
             const editor = this.tiptap;
-            if (!editor) return;
+            // A window whose answer the text cannot take is not opened.
+            if (!editor || closed()) return;
             const ctx: EditorActionContext = {
                 editor,
                 profile:          this.profile(),

@@ -143,5 +143,7 @@ export class CalloutNodeView {
             tr.setNodeMarkup(pos, undefined, { ...this.node.attrs, type: next });
             return true;
         }).run();
+        // A change that was refused is not shown either.
+        this.select.value = this.currentType();
     }
 }
