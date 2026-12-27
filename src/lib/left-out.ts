@@ -36,7 +36,7 @@ const SAME: Readonly<Record<string, string>> = { b: 'strong', i: 'em', del: 's',
 /** An attribute that says what is so without it. */
 const PLAIN: ReadonlySet<string> = new Set(['colspan 1', 'rowspan 1', 'start 1', 'type text/javascript']);
 /** What the editor says of an element by itself, and nothing goes for it. */
-const GIVEN = /^<a> (?:target _blank|rel (?:noopener|noreferrer|nofollow))$|^<table> (?:data-border-color|style min-width: .*)$/;
+const GIVEN = /^<table> (?:data-border-color|style min-width: .*)$/;
 /** The columns the editor writes into a table that names none. */
 const COLUMNS: ReadonlySet<string> = new Set(['<colgroup>', '<col>', '</colgroup>']);
 /** Where the editor puts the first words into a paragraph of their own. */
@@ -165,7 +165,7 @@ function pieces(text: string): Piece[] {
     };
     const surround = (): void => {
         around = open.length === 0 ? NOTHING : new Set(open.flatMap(({ name, says }) => [
-            ...(name === 'span' ? [] : [`<${name}>`]), ...[...says].map((one) => `<${name}> ${one}`),
+            `<${name}>`, ...[...says].map((one) => `<${name}> ${one}`),
         ]));
     };
     /** Something that stands in a line of text. */
@@ -196,13 +196,13 @@ function pieces(text: string): Piece[] {
                 broken = says;
                 space = false;
             } else if (INLINE.has(name)) {
-                const beside = !ends && !space && broken === null && !white && (name !== 'span' || says.size > 0) && ended.some((one) => one.name === name && one.at === told);
+                const beside = !ends && !space && broken === null && !white && ended.some((one) => one.name === name && one.at === told);
                 if (beside) all.push({ what: `</${name}>`, says: NOTHING, around: NOTHING });
                 const at = ends ? open.map((one) => one.name).lastIndexOf(name) : open.push({ name, says, from: told });
                 const was = ends && at >= 0 ? open.splice(at, 1)[0] : null;
                 surround();
-                // An inline element that nothing told of is a thing of its own, as an icon is.
-                if (was !== null && was.from === told && was.says.size > 0) inline(`<${name}>`, was.says);
+                // An inline element that nothing told of is a thing of its own, as an icon is, or the place a style draws on.
+                if (was !== null && was.from === told) inline(`<${name}>`, was.says);
                 if (was !== null) ended.push({ name, at: told });
             } else if (name === 'p') {
                 endParagraph();
