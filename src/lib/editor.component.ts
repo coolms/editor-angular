@@ -1,7 +1,7 @@
 import {
     AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, Injector,
     OnDestroy, ViewChild, ViewEncapsulation, computed, effect, inject, input,
-    model, output, signal, untracked, viewChild,
+    linkedSignal, model, output, signal, untracked, viewChild,
 } from '@angular/core';
 import { NgComponentOutlet, NgTemplateOutlet } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
@@ -28,15 +28,20 @@ import { createNoteNumbers, noteMarksOf, noteNumbersKey, renumbered, type Docume
 import { SectionBreakNode } from './extensions/page-break/section-break-node';
 import { PageFieldNode } from './extensions/page-field/page-field-node';
 import { CmsParagraphFormatExtension } from './extensions/paragraph-format/paragraph-format-extension';
+import { stylesById, type DocumentParagraphStyle } from './extensions/paragraph-format/style-look';
+import { styleEntriesOf } from './style-entries';
 import { CmsKeptFormat, CmsKeptRunFormat } from './extensions/kept-format/kept-format';
-import { CmsTextAlignExtension } from './extensions/align/text-align-extension';
+import { alignFromStyleAt, CmsTextAlignExtension } from './extensions/align/text-align-extension';
 // From core, not from the kit: the kit imports this package's editor for
 // its richtext field, so a kit import here would close a cycle and neither
 // could be a package.
 import {
-    CmsEditorStatusbarComponent, CmsLoaderComponent, CmsToolbarEntryDirective, CmsToolbarRowComponent, FloatingMenus,
+    CmsEditorStatusbarComponent, CmsLoaderComponent, CmsSidePanelComponent, CmsSidePanelPictureDirective, CmsToolbarEntryDirective,
+    CmsToolbarRowComponent, FloatingMenus, SidePanelKeeper,
 } from '@coolms/core-angular';
-import { followPagePinch, scrollAfterPinch, stepZoom, type PinchCame, type PinchDrawn, type PinchedPage, type ZoomRange } from '@coolms/ui-client';
+import {
+    followPagePinch, scrollAfterPinch, SIDE_PANEL_RANGE, stepZoom, type PinchCame, type PinchDrawn, type PinchedPage, type SidePanelState, type ZoomRange,
+} from '@coolms/ui-client';
 import { createPasteCleanup } from './extensions/paste-cleanup/paste-cleanup-extension';
 import { buildSlashItems } from './extensions/slash-menu/slash-command-filter';
 import { createSlashMenu } from './extensions/slash-menu/slash-menu-extension';
@@ -193,7 +198,7 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
     // The loader keeps its OWN (emulated) encapsulation despite this component
     // turning encapsulation off -- its styles stay scoped to itself, which is
     // what lets it be dropped into surfaces that know nothing about each other.
-    imports: [CmsEditorStatusbarComponent, CmsLoaderComponent, CmsToolbarEntryDirective, CmsToolbarRowComponent, NgComponentOutlet, NgTemplateOutlet],
+    imports: [CmsEditorStatusbarComponent, CmsLoaderComponent, CmsSidePanelComponent, CmsSidePanelPictureDirective, CmsToolbarEntryDirective, CmsToolbarRowComponent, NgComponentOutlet, NgTemplateOutlet],
     changeDetection: ChangeDetectionStrategy.OnPush,
     /**
      * `ViewEncapsulation.None` is required: the editor renders content via
@@ -263,6 +268,13 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
                                     }
                                 </select>
                             }
+                            @case ('styles') {
+                                <button type="button" class="cms-editor__btn" title="Styles" aria-label="Styles" data-test="cms-editor-styles"
+                                        [class.cms-editor__btn--active]="stylePanel().open" [attr.aria-pressed]="stylePanel().open"
+                                        (click)="side.toggle($event)">
+                                    <i class="bi bi-fonts" aria-hidden="true"></i>
+                                </button>
+                            }
                             @case ('family') {
                                 <select class="cms-editor__font"
                                         aria-label="Font family"
@@ -320,6 +332,17 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
                 }
             </cms-toolbar-row>
 
+            <!-- The styles of the file beside the page, each with a sample of it: a press gives it to the paragraph the caret is
+                 in. What tools a table or a picture brings stands over the page alone, so the panel does not move for them. -->
+            <cms-side-panel #side class="cms-editor__middle" title="Styles" searchLabel="Search styles" noneLabel="No style matches"
+                            [entries]="styleEntries()" [current]="paragraphStyle()" [searchable]="styleEntries().length > 12"
+                            [state]="stylePanel()" (stateChange)="keepStylePanel($event)"
+                            (picked)="setParagraphStyle($event.id)" (left)="backToText()">
+            <ng-template cmsSidePanelPicture let-style let-mode="mode">
+                <span class="cms-editor__sample" [style.font-family]="style.family" [style.font-size.px]="style.sizes[mode]"
+                      [style.font-weight]="style.look?.bold ? 700 : 400" [style.font-style]="style.look?.italic ? 'italic' : 'normal'"
+                      [style.color]="style.look?.color">{{ mode === 'tiles' ? 'AaBb' : 'Aa' }}</span>
+            </ng-template>
             <!-- The table tools, while the caret is in a table: a row under the
                  toolbar, inside the editor, so it neither covers the toolbar nor
                  scrolls away with the page. -->
@@ -359,6 +382,7 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
                          once the fonts arrive and the engine runs. -->
                 </div>
             }
+            </cms-side-panel>
 
             <!-- What the editor's owner adds to the view controls, beside the zoom. -->
             <ng-template #ownersView><div class="cms-editor__view"><ng-content select="[cmsEditorView]" /></div></ng-template>
@@ -518,6 +542,23 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
             background: var(--cms-selected-light);
             color: var(--cms-selected-text);
             border-color: var(--cms-selected);
+        }
+        /* The page and what stands beside it. Without paper there is no panel, and no box either. */
+        .cms-editor .cms-editor__middle { flex: 1; height: auto; min-height: 0; }
+        coolms-editor:not(.cms-editor--paged) :is(.cms-editor__middle, .cms-editor__middle > .cms-side-panel, .cms-editor__middle > .cms-side-panel > .cms-side-panel__page) { display: contents; }
+        /* A sample of a style is written on the document's paper, whatever the theme. */
+        .cms-editor__sample {
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            width: 100%;
+            height: 100%;
+            overflow: hidden;
+            white-space: nowrap;
+            line-height: 1;
+            border-radius: var(--cms-radius-sm);
+            background: var(--cms-paper);
+            color: var(--cms-paper-text);
         }
         .cms-editor__mount,
         .cms-editor__source {
@@ -2085,13 +2126,19 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         // WIDTH only: the fit depends on nothing else, and a host that grows with its content changes height whenever a
         // layout or a float correction redraws -- answering that with another fit and another layout is the loop the
         // autozoom once ran.
+        // The room beside the side panel counts as the host's own width does: the panel opens inside the host.
+        const page = this.host.nativeElement.querySelector<HTMLElement>('.cms-side-panel__page');
+        let room = page?.clientWidth ?? 0;
         this.fitObserver = new ResizeObserver(() => {
             const width = this.host.nativeElement.clientWidth;
-            if (width === this.width()) return;
+            const left = page?.clientWidth ?? 0;
+            if (width === this.width() && left === room) return;
+            room = left;
             this.width.set(width);
             this.fitSheet();
         });
         this.fitObserver.observe(this.host.nativeElement);
+        if (null !== page) this.fitObserver.observe(page);
         this.width.set(this.host.nativeElement.clientWidth);
         this.layOut();
     }
@@ -3133,13 +3180,34 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
      * The file's own paragraph styles, as the server read them (`paragraphStyles` of the document's read): a select of
      * them stands before the font where the editor offers fonts. Empty draws none.
      */
-    readonly paragraphStyles = input<ReadonlyArray<{
-        readonly id: string;
-        readonly name: string;
-        readonly tabs?: string;
-        /** The file's default paragraph style (`w:default="1"`), which a paragraph with no style of its own takes. */
-        readonly default?: boolean;
-    }>>([]);
+    readonly paragraphStyles = input<readonly DocumentParagraphStyle[]>([]);
+    private readonly stylesById = computed(() => stylesById(this.paragraphStyles()));
+
+    /** The styles as the side panel shows them, each with its sample. */
+    protected readonly styleEntries = computed(() => styleEntriesOf(this.paragraphStyles(), this.documentDefaults()?.fontSizePt ?? null));
+
+    private readonly offersStyles = computed(() => this.offersFonts() && !this.readOnly() && this.paragraphStyles().length > 0);
+    /** The panel of the styles as the person left it; closed where there are none to choose from. */
+    protected readonly stylePanel = linkedSignal<SidePanelState>(() => this.offersStyles()
+        ? untracked(() => this.injector.get(SidePanelKeeper).read('word', 'tiles'))
+        : { open: false, mode: 'tiles', width: SIDE_PANEL_RANGE.start });
+
+    protected keepStylePanel(state: SidePanelState): void {
+        this.stylePanel.set(state);
+        this.injector.get(SidePanelKeeper).keep('word', state);
+    }
+
+    /** The samples are written in the fonts of the styles, also in those no text of the document has yet. */
+    private readonly sampleFonts = effect(() => {
+        if (!this.stylePanel().open) return;
+        const families = this.styleEntries().flatMap(style => style.look?.fontFamily ?? []);
+        if (families.length > 0) loadDocumentFonts([...new Set(families)]).catch(() => undefined);
+    });
+
+    /** From the panel the keys go back to where the caret was. */
+    protected backToText(): void {
+        this.tiptap?.commands.focus();
+    }
 
     /**
      * The document's own default font and size (`documentDefaults` of the read): what a run with nothing of its own and
@@ -3327,6 +3395,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             const attribute = /^\[([\w-]+)=([\w-]+)]$/.exec(key);
             if (attribute) {
                 if (editor.isActive({ [attribute[1]]: attribute[2] })) return true;
+                if ('align' === attribute[1] && attribute[2] === alignFromStyleAt(editor.state)) return true;
                 continue;
             }
 
@@ -3514,7 +3583,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                     }),
                     SectionBreakNode, CmsTextAlignExtension,
                     // A paragraph's own style, spacing and indent from the file, kept and written back.
-                    CmsParagraphFormatExtension,
+                    CmsParagraphFormatExtension.configure({ styles: () => untracked(this.stylesById) }),
                     // What the file says that the editor has no field for, by the server's id for it.
                     CmsKeptFormat, CmsKeptRunFormat,
                     // What a run shows where it sets nothing, as the server resolved it.

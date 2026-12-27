@@ -6,10 +6,12 @@ import { documentIndents, documentSpacings, endStatesItsSpace, isList, LIST_ITEM
 import { LIST_ATTRIBUTE, LIST_OFF_ATTRIBUTE, LIST_OWN_ATTRIBUTE, ownListsPlugin } from './file-list';
 import { levelChangePlugin } from './list-level';
 import { outerListsOf } from './outer-lists';
+import { alignOfStyle } from './paragraph-align';
 import { directionAttributes, isRightToLeft, startSide } from './paragraph-direction';
 import { paragraphIndent, readIndent, writeIndent, type ParagraphIndent } from './paragraph-indent';
 import { emptyParagraphLook, MARK_ATTRIBUTE, markStyles, typeAsMarkPlugin } from './paragraph-mark';
 import { readSpacing, spacingLook, writeSpacing, type ParagraphSpacing } from './paragraph-spacing';
+import { attributesOfStyle, runInParagraph, type DocumentParagraphStyle } from './style-look';
 
 /** The node types a paragraph's own format may sit on. */
 const FORMATTED = ['paragraph', 'heading'];
@@ -89,7 +91,10 @@ function drawnFormat(doc: PmNode): Decoration[] {
         const indent = indents.get(pos) ?? null;
         const rightToLeft = isRightToLeft(node);
         const shown = parent?.type.name !== LIST_ITEM ? indent : indent?.right === undefined || rightToLeft ? null : { right: indent.right };
-        const look = paragraphFormatLook(spacings.get(pos) ?? null, shown, markStyles(emptyParagraphLook(node)));
+        // Its own alignment is in the node itself, and stands over its style's.
+        const align = (node.attrs['align'] ?? null) === null ? alignOfStyle(node) : null;
+        const look = paragraphFormatLook(spacings.get(pos) ?? null, shown,
+            [...markStyles(emptyParagraphLook(node)), ...(align === null ? [] : [`text-align: ${align}`])]);
         // An element takes the direction of what it stands in, so one read the other way says so.
         draw(node, pos, rightToLeft === outer.rightToLeft ? look : { ...look, dir: rightToLeft ? 'rtl' : 'ltr' });
         return false;
@@ -117,6 +122,20 @@ declare module '@tiptap/core' {
     }
 }
 
+export interface ParagraphFormatOptions {
+    /** The file's paragraph styles by id (`stylesById`), asked for when one is chosen. */
+    readonly styles: () => ReadonlyMap<string, DocumentParagraphStyle>;
+}
+
+/** Whether what stands at a position is inside a table. */
+function isInTable(doc: PmNode, pos: number): boolean {
+    const at = doc.resolve(pos);
+    for (let depth = at.depth; depth > 0; depth--) {
+        if (at.node(depth).type.spec['tableRole'] !== undefined) return true;
+    }
+    return false;
+}
+
 /**
  * A paragraph's own format from a Word file: its paragraph style (`data-style`, the file's style id), its own spacing
  * (`data-spacing`), its own indent (`data-indent`), its own tab stops (`data-tabs`), what its mark states
@@ -125,8 +144,12 @@ declare module '@tiptap/core' {
  * back as they stand, so a save sends what the file said and what the person changed; what they look like is drawn over
  * the page and never saved.
  */
-export const CmsParagraphFormatExtension = Extension.create({
+export const CmsParagraphFormatExtension = Extension.create<ParagraphFormatOptions>({
     name: 'cmsParagraphFormat',
+
+    addOptions() {
+        return { styles: () => new Map() };
+    },
 
     addGlobalAttributes() {
         // Kept as its data- attribute, read and written back as it stands. The key is closed over: Tiptap hands
@@ -165,12 +188,32 @@ export const CmsParagraphFormatExtension = Extension.create({
 
     addCommands() {
         return {
-            // A style chosen anew brings its list with it, as in Word, also where the old one's was taken off.
-            setParagraphStyle: (styleId: string | null) => ({ commands }) =>
-                FORMATTED.map(type => commands.updateAttributes(type, { paragraphStyle: styleId, listOff: false })).some(Boolean),
+            setParagraphStyle: (styleId: string | null) => ({ tr, state, dispatch }) => {
+                const style = this.options.styles().get(styleId ?? '');
+                let changed = false;
+                for (const { $from, $to } of state.selection.ranges) {
+                    state.doc.nodesBetween($from.pos, $to.pos, (node, pos) => {
+                        if (!FORMATTED.includes(node.type.name)) return true;
+                        const attrs = attributesOfStyle(node, styleId, style, isInTable(state.doc, pos));
+                        tr.setNodeMarkup(pos, undefined, attrs);
+                        node.descendants((run, at) => {
+                            for (const mark of run.marks) {
+                                const inherited = runInParagraph(mark.attrs['inherited'], node.attrs['inherited'], attrs['inherited']);
+                                if (inherited === null || inherited === mark.attrs['inherited']) continue;
+                                tr.addMark(pos + 1 + at, pos + 1 + at + run.nodeSize, mark.type.create({ ...mark.attrs, inherited }));
+                            }
+                        });
+                        changed = true;
+                        return false;
+                    });
+                }
+                if (changed && dispatch) dispatch(tr);
+                return changed;
+            },
             setLineSpacing: (line: number | null) => ({ tr, state, dispatch }) => {
                 let changed = false;
-                state.doc.nodesBetween(state.selection.from, state.selection.to, (node, pos) => {
+                // Range by range, as each selected cell is one of its own.
+                for (const { $from, $to } of state.selection.ranges) state.doc.nodesBetween($from.pos, $to.pos, (node, pos) => {
                     if (!FORMATTED.includes(node.type.name)) return true;
                     const now = readSpacing(node.attrs['ownSpacing'] as string | null) ?? {};
                     const { line: _line, ...rest } = now;

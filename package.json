@@ -13,10 +13,10 @@
     "@angular/common": "^22.0.0",
     "@angular/core": "^22.0.0",
     "@angular/forms": "^22.0.0",
-    "@coolms/core-angular": "^2.0.0-alpha.14",
+    "@coolms/core-angular": "^2.0.0-alpha.15",
     "@coolms/ddoc": "0.1.0-alpha.1",
     "@coolms/document-engine": "^0.1.0-alpha.12",
-    "@coolms/ui-client": "^0.1.0-alpha.32",
+    "@coolms/ui-client": "^0.1.0-alpha.34",
     "rxjs": "^7.8.0"
   },
   "peerDependenciesMeta": {
@@ -86,7 +86,7 @@
     "@angular/core": "^22.1.3",
     "@angular/forms": "^22.1.3",
     "@coolms/document-engine": "^0.1.0-alpha.12",
-    "@coolms/ui-client": "^0.1.0-alpha.32",
+    "@coolms/ui-client": "^0.1.0-alpha.34",
     "angular-eslint": "^22.1.0",
     "eslint": "^9.28.0",
     "globals": "^15.15.0",

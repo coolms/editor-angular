@@ -15,7 +15,7 @@ describe('the tools of the toolbar row', () => {
 
     it('stand as in Word in a document, and what the order does not name follows as the profile has it', () => {
         expect(keys(toolbarEntries(offer()))).toEqual([
-            'undo', 'redo', 'style', 'family', 'size', 'format:bold', 'format:italic', 'format:underline', 'format:strike', 'ink', 'highlight', 'clear',
+            'undo', 'redo', 'style', 'styles', 'family', 'size', 'format:bold', 'format:italic', 'format:underline', 'format:strike', 'ink', 'highlight', 'clear',
             'block:bulletList', 'block:orderedList', 'format:alignLeft', 'format:indentIncrease', 'format:link', 'media:insert', 'block:table',
             'block:h1', 'block:h2', 'block:h3', 'block:footnote', 'format:superscript', 'own:tool',
         ]);
@@ -32,7 +32,8 @@ describe('the tools of the toolbar row', () => {
     });
 
     it('offer the paragraph styles only where the document has some', () => {
-        expect(keys(toolbarEntries(offer({ styles: false })))).not.toContain('style');
+        expect(keys(toolbarEntries(offer({ styles: false })))).not.toEqual(expect.arrayContaining(['style']));
+        expect(keys(toolbarEntries(offer({ styles: false })))).not.toContain('styles');
     });
 
     it('are the profile\'s alone, in its own order, where no document is edited', () => {
@@ -54,7 +55,7 @@ describe('the tools of the toolbar row', () => {
 
     it('lose none at any width: each is there once', () => {
         const all = keys(toolbarEntries(offer())).sort();
-        expect(new Set(all).size).toBe(WORD.length + 8);
+        expect(new Set(all).size).toBe(WORD.length + 9);
         for (const width of [0, 40, 200, 360, 639, 640, 2000]) {
             expect(keys(toolbarEntries(offer({ width }))).sort(), String(width)).toEqual(all);
         }

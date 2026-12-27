@@ -1,5 +1,8 @@
 import type { EditorActionContext, EditorActionHandler } from '../editor.types';
 
+/** A style id as a save takes it: any characters a file can hold but control ones, as many as Word lets a name have. */
+const STYLE_ID = /^[^\p{Cc}\uFFFE\uFFFF]{1,253}$/u;
+
 /** Line spacings the toolbar offers, in 240ths of a line: single, 1.15, one and a half, double. */
 const LINE_SPACINGS = [240, 276, 360, 480];
 
@@ -28,7 +31,7 @@ export class ParagraphFormatHandler implements EditorActionHandler {
         }
         if ('style' in params) {
             const style = params['style'];
-            if (style === null || (typeof style === 'string' && /^[A-Za-z0-9_.-]{1,64}$/.test(style))) call('setParagraphStyle', style);
+            if (style === null || (typeof style === 'string' && STYLE_ID.test(style))) call('setParagraphStyle', style);
         }
     }
 }

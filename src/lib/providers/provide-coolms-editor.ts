@@ -11,6 +11,7 @@ import Blockquote from '@tiptap/extension-blockquote';
 import { cmsLink } from '../extensions/link/cms-link';
 import Document from '@tiptap/extension-document';
 import Paragraph from '@tiptap/extension-paragraph';
+import { shownAlignAttributes } from '../extensions/paragraph-format/paragraph-align';
 import { shownIndentAttributes } from '../extensions/paragraph-format/paragraph-indent';
 import { shownSpacingAttributes } from '../extensions/paragraph-format/paragraph-spacing';
 import Text from '@tiptap/extension-text';
@@ -112,7 +113,7 @@ export function provideCoolmsEditor(): Provider[] {
                 // pick the factory.
                 extensions.register('document',    () => Document);
                 // A paragraph and a heading of a file carry the spacing and the indent they show, for drawing alone.
-                extensions.register('paragraph',   () => Paragraph.extend({ addAttributes() { return { ...this.parent?.(), ...shownSpacingAttributes(), ...shownIndentAttributes() }; } }));
+                extensions.register('paragraph',   () => Paragraph.extend({ addAttributes() { return { ...this.parent?.(), ...shownSpacingAttributes(), ...shownIndentAttributes(), ...shownAlignAttributes() }; } }));
                 extensions.register('text',        () => Text);
                 // hardBreak enables Shift+Enter -> `<br>` (soft line break)
                 // inside the current block. Always seeded by editor.component.
@@ -146,7 +147,7 @@ export function provideCoolmsEditor(): Provider[] {
                 // Multi-language code tabs -- container of codeBlock+ rendered
                 // as a tabbed `<div class="code-tabs">`.
                 extensions.register('codeTabs',    () => CodeTabsNode);
-                extensions.register('heading',     () => Heading.extend({ addAttributes() { return { ...this.parent?.(), ...shownSpacingAttributes(), ...shownIndentAttributes() }; } }));
+                extensions.register('heading',     () => Heading.extend({ addAttributes() { return { ...this.parent?.(), ...shownSpacingAttributes(), ...shownIndentAttributes(), ...shownAlignAttributes() }; } }));
                 extensions.register('bulletList',  () => CmsBulletList);
                 extensions.register('orderedList', () => CmsOrderedList);
                 extensions.register('listItem',    () => CmsListItem);

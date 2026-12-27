@@ -118,7 +118,7 @@ describe('the table tools are a row under the toolbar', () => {
         expect(said()[1], 'without a height there is nothing to be exact about').toEqual([null, null, false]);
     });
 
-    it('draws the row right under the toolbar while the caret is in a table, and only then', async () => {
+    it('draws the row under the toolbar, over the page, while the caret is in a table, and only then', async () => {
         const { fixture, editor } = await mount();
         caretIn(fixture, editor, 'Before');
         expect(row(fixture)).toBeNull();
@@ -126,7 +126,11 @@ describe('the table tools are a row under the toolbar', () => {
         caretIn(fixture, editor, 'cell');
         const drawn = row(fixture);
         expect(drawn).not.toBeNull();
-        expect(drawn!.previousElementSibling?.classList.contains('cms-editor__toolbar')).toBe(true);
+        const toolbar = (fixture.nativeElement as HTMLElement).querySelector('.cms-editor__toolbar');
+        expect(toolbar?.nextElementSibling?.contains(drawn), 'nothing between the two').toBe(true);
+        // Over the page alone: a panel beside it does not move.
+        expect(drawn!.parentElement?.classList.contains('cms-side-panel__page')).toBe(true);
+        expect(drawn!.parentElement?.firstElementChild).toBe(drawn);
         expect(drawn!.querySelector('.tbm')).not.toBeNull();
 
         caretIn(fixture, editor, 'After');
