@@ -4,7 +4,7 @@ import { TextSelection } from '@tiptap/pm/state';
 import { CoolmsEditorComponent } from '../../editor.component';
 import { EDITOR_MANIFEST_PROVIDER, type EditorToolbarNodeManifest } from '../../editor.types';
 import { provideCoolmsEditor } from '../../providers/provide-coolms-editor';
-import { TABLE_MENU_GROUPS } from './table-commands';
+import { TABLE_MENU_GROUPS, setRowHeight } from './table-commands';
 
 /**
  * While the caret is in a table, the table tools are a row under the editor's toolbar, inside the editor: they neither
@@ -49,10 +49,11 @@ describe('the table tools are a row under the toolbar', () => {
     const tiptapOf = (fixture: ComponentFixture<CoolmsEditorComponent>): Editor | undefined =>
         (fixture.componentInstance as unknown as { tiptap: Editor | undefined }).tiptap;
 
-    async function mount(readOnly = false): Promise<{ fixture: ComponentFixture<CoolmsEditorComponent>; editor: Editor }> {
+    async function mount(readOnly = false, ofAFile = false): Promise<{ fixture: ComponentFixture<CoolmsEditorComponent>; editor: Editor }> {
         const fixture = TestBed.createComponent(CoolmsEditorComponent);
         fixture.componentRef.setInput('profile', 'document');
         fixture.componentRef.setInput('readOnly', readOnly);
+        fixture.componentRef.setInput('preserveDocumentFormatting', ofAFile);
         fixture.componentInstance.content.set(DOC);
         fixture.detectChanges();
         await fixture.whenStable();
@@ -77,6 +78,41 @@ describe('the table tools are a row under the toolbar', () => {
 
     const row = (fixture: ComponentFixture<CoolmsEditorComponent>): HTMLElement | null =>
         (fixture.nativeElement as HTMLElement).querySelector('.cms-editor__table-row');
+
+    it('keeps all a row of a file says of itself after a word is typed in it, and gives a row inserted below it the same', async () => {
+        const { editor } = await mount(false, true);
+        const says = (row: string): (string | null)[] => {
+            const tr = [...new DOMParser().parseFromString(editor.getHTML(), 'text/html').querySelectorAll('tr')][Number(row)];
+            return ['data-height', 'data-row-rule', 'data-cant-split', 'data-repeat-header', 'data-keep'].map((name) => tr.getAttribute(name));
+        };
+        editor.commands.setContent('<table><tbody><tr data-height="20" data-row-rule="exact" data-cant-split data-repeat-header data-keep="0123456789ab"><td><p>full</p></td></tr>'
+            + '<tr><td><p>plain</p></td></tr></tbody></table>');
+        const said = ['20', 'exact', '', '', '0123456789ab'];
+        expect([says('0'), says('1')]).toEqual([said, [null, null, null, null, null]]);
+
+        editor.state.doc.descendants((node, pos) => { if (node.isText && node.text === 'full') editor.commands.setTextSelection(pos + 1); });
+        editor.commands.insertContent('more');
+        expect(editor.getHTML()).toContain('more');
+        expect(says('0')).toEqual(said);
+        expect(editor.commands.addRowAfter()).toBe(true);
+        expect(says('1').slice(0, 3), 'the row below is made as the one above, as in Word').toEqual(said.slice(0, 3));
+    });
+
+    it('gives a row a height that is heeded: one sized to its content alone takes it, an exact one stays exact', async () => {
+        const { editor } = await mount();
+        const said = (): unknown[] => editor.state.doc.child(0).children.map((row) => [row.attrs['height'], row.attrs['heightRule'], row.attrs['cantSplit']]);
+        editor.commands.setContent('<table><tbody><tr data-height="20" data-row-rule="auto" data-cant-split><td><p>auto</p></td></tr>'
+            + '<tr data-height="20" data-row-rule="exact"><td><p>exact</p></td></tr></tbody></table>');
+        const give = (text: string, points: number | null): void => {
+            editor.state.doc.descendants((node, pos) => { if (node.isText && node.text === text) editor.commands.setTextSelection(pos + 1); });
+            expect(setRowHeight(editor, points)).toBe(true);
+        };
+        give('auto', 30);
+        give('exact', 40);
+        expect(said()).toEqual([[30, null, true], [40, 'exact', false]]);
+        give('exact', null);
+        expect(said()[1], 'without a height there is nothing to be exact about').toEqual([null, null, false]);
+    });
 
     it('draws the row right under the toolbar while the caret is in a table, and only then', async () => {
         const { fixture, editor } = await mount();

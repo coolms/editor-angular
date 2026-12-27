@@ -450,6 +450,15 @@ describe('the document vocabulary through the editor schema', () => {
         expect(out).toContain('<td');
     });
 
+    it('keeps how the height of a row is meant, and that a row is not broken across pages', () => {
+        const row = (marks: string, text: string): string => `<tr${marks}><td colwidth="600"><p>${text}</p></td></tr>`;
+        const out = roundTrip('<table><tbody>' + row(' data-height="20" data-row-rule="exact"', 'Exact') + row(' data-height="20" data-row-rule="auto" data-cant-split', 'Whole')
+            + row(' data-height="20" data-row-rule="other"', 'Floor') + '</tbody></table>');
+        const said = [...new DOMParser().parseFromString(out, 'text/html').querySelectorAll('tr')].map((r) => [r.getAttribute('data-row-rule'), r.hasAttribute('data-cant-split'), r.dataset['height']]);
+
+        expect(said).toEqual([['exact', false, '20'], ['auto', true, '20'], [null, false, '20']]);
+    });
+
     /**
      * The two facts are separate, and this is the case that proves it: a
      * row-label column is header cells in rows that do not repeat. Fusing them
