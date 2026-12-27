@@ -8,13 +8,13 @@ const KINDS: Readonly<Record<string, string>> = {
     dashed: 'dashed', dashSmallGap: 'dashed', dotted: 'dotted', double: 'double',
 };
 
-/** One pixel of the screen in the page's own measure: the page is drawn larger or smaller, and the whole window may be too. */
-const SCREEN_PIXEL = 'calc(1px / (var(--cms-page-zoom, 1) * var(--cms-screen-ratio, 1)))';
+/** One pixel of the screen in the page's own measure. The page's zoom has no part in it: it draws the finished page larger or smaller. */
+const SCREEN_PIXEL = 'calc(1px / var(--cms-screen-ratio, 1))';
 
 /**
  * How wide the browser draws a line of so many points: whole pixels of the screen, one at the least. Half a point takes
- * 0.75 pt of the page at 100%, 0.45 pt at 167% and 2.35 pt at 32%. What the line takes from a cell is given back by this
- * width, or a table would be as tall as the zoom makes it. The thousandth keeps a whole number of pixels whole.
+ * 0.75 pt of the page on a screen of ratio 1 and 0.6 pt on one of 1.25. What the line takes from a cell is given back by
+ * this width, or a table would be as tall as the screen makes it. The thousandth keeps a whole number of pixels whole.
  */
 export const drawnLine = (points: number): string =>
     `max(${SCREEN_PIXEL}, round(down, max(1px, ${points}pt) + ${SCREEN_PIXEL} / 1000, ${SCREEN_PIXEL}))`;

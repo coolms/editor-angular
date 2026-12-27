@@ -62,8 +62,8 @@ export interface LineOnPage {
 }
 
 /**
- * How far the text may be drawn into a floating table's height where the layout put a line clear of it: more than a
- * pixel of the screen at the least zoom, 25%, where one is 4 pixels of the page. Far less than a line, so no line beside a table is freed.
+ * How far the text may be drawn into a floating table's height where the layout put a line clear of it: more than the
+ * pixels of the screen its lines are rounded to. Far less than a line, so no line beside a table is freed.
  */
 const BAND_SLACK_PX = 5;
 
@@ -248,7 +248,7 @@ export function floatStyle(float: TableFloat, widthPx: number, page: FloatPage, 
     const down = from > 0 || to > 0
         ? `margin-top: ${px(drawn.downPx)}; shape-outside: ${shape} margin-box`
         : `margin-top: ${px(drawn.downPx)}`;
-    // Zoomed, a browser rounds a table's lines to whole pixels of the screen and draws it higher than it is counted: by
+    // A browser rounds a table's lines to whole pixels of the screen and may draw it higher than it is counted: by
     // that pixel a box that ends where another begins met it after all. So that box has the height that was counted,
     // and the table may stand out of it. Tables that share their room are drawn whole, the later one on top: the cells
     // of an editor's table are positioned, and those of the first one were drawn over the second one's upper line.

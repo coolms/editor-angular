@@ -1,9 +1,9 @@
-import { vi } from 'vitest';
+import { onTestFinished, vi } from 'vitest';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { Dialog, DialogRef } from '@angular/cdk/dialog';
 import { ApplicationInitStatus } from '@angular/core';
 import { of } from 'rxjs';
-import { Editor, type Extension, type Mark, type Node } from '@tiptap/core';
+import { Editor, Extension, type Mark, type Node } from '@tiptap/core';
 import Blockquote from '@tiptap/extension-blockquote';
 import Bold from '@tiptap/extension-bold';
 import BulletList from '@tiptap/extension-bullet-list';
@@ -17,6 +17,7 @@ import Paragraph from '@tiptap/extension-paragraph';
 import Strike from '@tiptap/extension-strike';
 import Text from '@tiptap/extension-text';
 import Underline from '@tiptap/extension-underline';
+import { Plugin } from '@tiptap/pm/state';
 
 import Code from '@tiptap/extension-code';
 import { CalloutNode } from './extensions/callout/callout-node';
@@ -37,6 +38,7 @@ import { SubscriptMark, SuperscriptMark } from './extensions/script-marks';
 import { CoolmsTextStyle } from './text-style-mark';
 import { CoolmsEditorComponent } from './editor.component';
 import { EDITOR_MANIFEST_PROVIDER, type EditorToolbarNodeManifest } from './editor.types';
+import { leftOut } from './left-out';
 import { provideCoolmsEditor } from './providers/provide-coolms-editor';
 import { EditorExtensionRegistry } from './registry/editor-extension-registry';
 import { EditorLinkDialogComponent, EditorOpenLinkDialogHandler } from './actions/editor-open-link-dialog.handler';
@@ -911,5 +913,312 @@ describe('a link in the text', () => {
 
         expect(editor.getText()).toBe(address);
         expect(hrefs()).toEqual([address]);
+    });
+});
+
+/** A stored template is written over its file: what a save would take out of it is found before anybody can write. */
+describe('a text the editor cannot give back whole', () => {
+    it.each([
+        ['the same text', '<p>One</p>', '<p>One</p>'],
+        ['attributes in another order', '<p><a href="/x" title="X">One</a></p>', '<p><a title="X" href="/x">One</a></p>'],
+        ['white space between and inside blocks', '<ul>\n  <li>One\n two</li>\n</ul>', '<ul><li><p>One two</p></li></ul>'],
+        ['an entity written as its letter', '<p>a&nbsp;&mdash; &#8364; &amp; b</p>', '<p>a\u00a0\u2014 \u20ac &amp; b</p>'],
+        ['b and i, and one mark inside the other', '<p><b>a <i>b</i></b><del>c</del></p>', '<p><strong>a </strong><em><strong>b</strong></em><s>c</s></p>'],
+        ['an empty paragraph', '<p>One</p><p></p><p><br></p>', '<p>One</p>'],
+        ['a line break at the end of a block', '<p>One<br></p>', '<p>One</p>'],
+        ['an element around words that says nothing of them', '<p>One <span>two</span></p>', '<p>One two</p>'],
+        ['the first words of an item and of a cell in a paragraph of their own', '<ul><li>One<ul><li>Two</li></ul></li></ul><table><tr><th>Three</th></tr></table>', '<ul><li><p>One</p><ul><li><p>Two</p></li></ul></li></ul><table><tbody><tr><th><p>Three</p></th></tr></tbody></table>'],
+        ['the columns and the width the editor gives a table', '<table><tr><td>One</td></tr></table>', '<table data-border-color="" style="min-width: 25px;"><colgroup><col style="min-width: 25px;"></colgroup><tbody><tr><td><p>One</p></td></tr></tbody></table>'],
+        ['what the editor says of every link', '<p><a href="/x">One</a></p>', '<p><a target="_blank" rel="noopener noreferrer nofollow" href="/x">One</a></p>'],
+        ['a link the editor takes apart', '<p><a href="/x">One<b>two</b></a></p>', '<p><a href="/x">One</a><strong><a href="/x">two</a></strong></p>'],
+        ['a table with one body, named or not', '<table><thead><tr><th>One</th></tr></thead><tr><td>Two</td></tr></table>', '<table><thead><tr><th>One</th></tr></thead><tbody><tr><td>Two</td></tr></tbody></table>'],
+        ['line ends of another system', '<p>One</p>\r\n<pre><code>a\r\n  b</code></pre>', '<p>One</p><pre><code>a\n  b</code></pre>'],
+        ['a style in other writing', '<p style="text-align:CENTER; color:#ff0000">One</p>', '<p style="color: rgb(255, 0, 0); text-align: center;">One</p>'],
+        ['the body of a table, and a cell over one column', '<table><tr><td colspan="1">One</td></tr></table>', '<table><tbody><tr><td><p>One</p></td></tr></tbody></table>'],
+        ['a widget with its words in another order', '{widget:media:42 size="s" align="left"}', '<p>{widget:media:42 align="left" size="s"}</p>'],
+        ['a mark of a template', '<p>Dear {var:name escape}, a &lt; b</p>', '<p>Dear {var:name escape}, a &lt; b</p>'],
+        ['a mark in other white space, its signs as they were', '<p>{var:a\n  default:`b &amp; c`}{if:a &gt; 1}</p>', '<p>{var:a default:`b &amp; c`}{if:a &gt; 1}</p>'],
+        ['a brace and a backtick shown, each entity in another writing', '<p title="&lcub;a&rcub;">&lbrace;a&rbrace; &#x7B;&#0125; &grave;</p>', '<p title="&#123;a&#125;">&#123;a&#125; &#123;&#125; &#96;</p>'],
+        ['a sign written by its number', '<p>&#128512; One</p>', '<p>\u{1F600} One</p>'],
+        ['the first and the last line end of a program', '<pre><code>\na\n b\n</code></pre>', '<pre><code>a\n b</code></pre>'],
+        ['a link around a picture and a widget', '<p><a href="/x"><img src="/a.png"> {widget:media:42}</a></p>', '<p><a href="/x"><img src="/a.png"></a> <a href="/x">{widget:media:42}</a></p>'],
+        ['nothing at all', ' ', '<p></p>'],
+    ])('says of %s that nothing went', (_name, before, after) => {
+        expect(leftOut(before, after)).toEqual([]);
+    });
+
+    it.each([
+        ['an element', '<section><p>One</p></section>', '<p>One</p>', ['<section>']],
+        ['one class of two', '<p class="lead big">One</p>', '<p class="big">One</p>', ['class lead']],
+        ['one declaration of a style', '<p style="color: red; text-align: center">One</p>', '<p style="text-align: center">One</p>', ['style color: red']],
+        ['a picture', '<p>One</p><img src="/a.png" alt="A">', '<p>One</p>', ['<img>', 'src /a.png', 'alt A']],
+        ['a script, its words unread', '<p>One</p><script>if (a < b) { c(); }</script>', '<p>One</p>', ['<script>']],
+        ['a comment', '<!-- keep --><p>One</p>', '<p>One</p>', ['<!-- -->']],
+        ['an icon, which has no text', '<p><i class="bi bi-star"></i> One</p>', '<p>One</p>', ['<em>', 'class bi', 'class bi-star']],
+        ['a class of words in a line', '<p>One <span class="hot">two</span></p>', '<p>One two</p>', ['class hot']],
+        ['one of three marks of a template', '<p>{var:a} {var:a} {var:a}</p>', '<p>{var:a} {var:a}</p>', ['{var:a}']],
+        ['two of a kind, counted', '<div><div><p>One</p></div></div>', '<p>One</p>', ['<div> 2 times']],
+        ['a widget', '<p>One</p>{widget:media:42}', '<p>One</p>', ['{widget:media:42}']],
+        ['a mark that no longer holds all of its words', '<p><em>a <code>b</code></em></p>', '<p><em>a </em><code>b</code></p>', ['<em>']],
+        ['a link around a picture', '<p><a href="/x"><img src="/a.png"></a></p>', '<p><img src="/a.png"></p>', ['<a>', 'href /x']],
+        ['a link around a widget', '<p><a href="/x">{widget:media:42}</a></p>', '<p>{widget:media:42}</p>', ['<a>', 'href /x']],
+        ['a link around an icon', '<p><a href="/x"><i class="bi"></i></a></p>', '<p><i class="bi"></i></p>', ['<a>', 'href /x']],
+        ['a link around a block without words', '<a href="/x"><div class="card"></div></a>', '<div class="card"></div>', ['<a>', 'href /x']],
+        ['a word', '<p>One two</p>', '<p>One</p>', ['some of its words']],
+        ['the lines of a program', '<pre><code>a\nb</code></pre>', '<pre><code>a b</code></pre>', ['some of its lines']],
+        ['a line break between words', '<p>One<br>two</p>', '<p>One two</p>', ['<br>']],
+        ...['&#123;', '&#0123;', '&#x7b;', '&#X7B;', '&lcub;', '&lbrace;'].map((brace): [string, string, string, string[]] =>
+            [`a brace shown as ${brace} that would begin a mark`, `<p>Write ${brace}css}</p>`, '<p>Write {css}</p>', ['&#123;']]),
+        ...['&#125;', '&#x7D;', '&rcub;', '&rbrace;'].map((brace): [string, string, string, string[]] =>
+            [`a brace shown as ${brace} that would end a mark`, `<p>{var:a${brace}</p>`, '<p>{var:a}</p>', ['&#125;']]),
+        ...['&#96;', '&#x60;', '&grave;'].map((tick): [string, string, string, string[]] =>
+            [`a backtick shown as ${tick}`, `<p>${tick}a${tick}</p>`, '<p>`a`</p>', ['&#96; 2 times']]),
+        ['a mark shown in a program', '<pre><code>a\n&#123;include:`b`}</code></pre>', '<pre><code>a\n{include:`b`}</code></pre>', ['&#123;']],
+        ['a mark shown in an attribute', '<p title="&#123;css}">One</p>', '<p title="{css}">One</p>', ['title &#123;css}']],
+        ['a mark shown with two braces', '<p>{{var:a}}</p>', '<p>{var:a}</p>', ['{{', '}}']],
+        ['a mark in a brace that two braces would show', '<p>{<span>{var:a}</span>}</p>', '<p>{{var:a}}</p>', ['{var:a}']],
+        ['a style of a template', '{css}\n.a { top: 0; }\n{endcss}\n<p>One</p>', '<p>{css} .a { top: 0; } {endcss}</p><p>One</p>', ['{css}']],
+        ['a program of a template', '<p>{js}a > b{endjs}</p>', '<p>{js}a &gt; b{endjs}</p>', ['{js}']],
+        ['a comment of a template that names a style', '<p>{comment}\n {css} & {endcomment}One</p>', '<p>{comment}\n {css} &amp; {endcomment}One</p>', ['{comment}']],
+        ['a mark with braces in a quoted text', '<p>{var:a default:`{b} > c`}</p>', '<p>{var:a default:`{b} &gt; c`}</p>', ['{var:a default:`{b} > c`}']],
+        ['a mark with an element in a quoted text', '<p>{var:a default:`<b>x</b> > c`}</p>', '<p>{var:a default:`<strong>x</strong> &gt; c`}</p>', ['{var:a default:`<b>x</b> > c`}']],
+        ['a widget with a lone sign in a quoted text', '<p>{widget:link:url label=`a > b`}</p>', '<p>{widget:link:url label=`a &gt; b`}</p>', ['label=`a > b`']],
+        ['a mark in a class whose sign comes back as an entity', '<p class="a {if:b > 1}c{endif}">One</p>', '<p class="a {if:b &gt; 1}c{endif}">One</p>', ['class >']],
+        ['a mark that would only be shown', '<p>{css}</p>', '<p>&#123;css}</p>', ['{css}']],
+        ['a mark whose signs come back as entities', '<p>{if:a > 1}One{endif}</p>', '<p>{if:a &gt; 1}One{endif}</p>', ['{if:a > 1}']],
+        ['a mark whose space comes back as a no-break space', '<p>{var:a escape}</p>', '<p>{var:a\u00a0escape}</p>', ['{var:a escape}']],
+        ['a mark whose entity comes back as its sign', '<p>{var:a default:`b &quot;c&quot;`}</p>', '<p>{var:a default:`b "c"`}</p>', ['{var:a default:`b &quot;c&quot;`}']],
+        ['a mark in an attribute whose sign comes back as an entity', '<a href="{var:a default:`/?b&c`}">One</a>', '<a href="{var:a default:`/?b&amp;c`}">One</a>', ['href {var:a default:`/?b&c`}']],
+        ['a widget whose sign comes back as an entity', '{widget:link:url label=`a&b`}', '{widget:link:url label=`a&amp;b`}', ['label=`a&b`']],
+        ['a mark that left its table', '<table>{for:a}<tr><td>One</td></tr>{/for}</table>', '<p>{for:a}{/for}</p><table><tr><td>One</td></tr></table>', ['the way it is written']],
+        ['two marks that changed places', '<p>{var:a} {var:b}</p>', '<p>{var:b} {var:a}</p>', ['the order of its parts']],
+        ['a space between two words', '<p><b>One</b> <i>two</i></p>', '<p><strong>One</strong><em>two</em></p>', ['the way it is written']],
+        ['a space beside a comment', '<p>One <!-- x -->two</p>', '<p>One<!-- x -->two</p>', ['the way it is written']],
+        ['two keys side by side', '<p><code>Ctrl</code><code>C</code></p>', '<p><code>CtrlC</code></p>', ['the way it is written']],
+        ['two badges side by side', '<p><span class="x">A</span><span class="x">B</span></p>', '<p><span class="x">AB</span></p>', ['the way it is written']],
+        ['a class of a line break', '<p>One<br class="x">two</p>', '<p>One<br>two</p>', ['class x']],
+        ['a class of a line break at the end', '<p>One<br class="x"></p>', '<p>One</p>', ['<br>', 'class x']],
+        ['a class of an empty paragraph', '<p class="x"><h2>One</h2>', '<h2>One</h2>', ['<p>', 'class x']],
+        ['the second body of a table', '<table><tbody><tr><td>One</td></tr></tbody><tbody><tr><td>Two</td></tr></tbody></table>', '<table><tbody><tr><td>One</td></tr><tr><td>Two</td></tr></tbody></table>', ['<tbody>']],
+        ['a width a column did not have', '<table><tr><td>One</td></tr></table>', '<table><colgroup><col style="width: 200px;"></colgroup><tbody><tr><td>One</td></tr></tbody></table>', ['the way it is written']],
+        ['a widget in an attribute whose sign comes back as an entity', '<p title="{widget:link:url label=`a & b`}">One</p>', '<p title="{widget:link:url label=`a &amp; b`}">One</p>', ['title {widget:link:url label=`a & b`}']],
+        ['a no-break space', '<p>One&nbsp;two</p>', '<p>One two</p>', ['some of its words']],
+        ['the end of a paragraph', '<p>One</p>two', '<p>Onetwo</p>', ['the order of its parts']],
+        ['a text that stood in no paragraph', '{include:head}', '<p>{include:head}</p>', ['the way it is written']],
+        ['a paragraph in a part that stood without one', '<section>One</section>', '<section><p>One</p></section>', ['the way it is written']],
+        ['a class on the paragraph around an item', '<ul><li>One</li></ul>', '<ul><li><p class="x">One</p></li></ul>', ['the way it is written']],
+        ['a title a link did not have', '<p><a href="/x">One</a></p>', '<p><a href="/x" title="X">One</a></p>', ['the way it is written']],
+        ['a width a table did not have', '<table><tr><td>One</td></tr></table>', '<table style="width: 100%"><tbody><tr><td>One</td></tr></tbody></table>', ['the way it is written']],
+        ['a class that was not there', '<p>One</p>', '<p class="x">One</p>', ['the way it is written']],
+        ['an element that was not there', '<p>One</p>', '<div><p>One</p></div>', ['the way it is written']],
+        ['a part at the end that was not there', '<p>One</p>', '<p>One</p><hr>', ['the way it is written']],
+        ['how far a line of a program stands in', '<pre><code>  a\n    b</code></pre>', '<pre><code>  a\n  b</code></pre>', ['the way it is written']],
+        ['a declaration no browser knows', '<p style="color: red; mso-a: b">One</p>', '<p style="color: red">One</p>', ['style mso-a: b']],
+        ['a declaration that outweighs the others', '<p style="color: red !important">One</p>', '<p style="color: red">One</p>', ['style color: red !important']],
+        ['the spaces in what an attribute says', '<p title="One  two">Three</p>', '<p title="One two">Three</p>', ['title One  two']],
+    ])('names %s', (_name, before, after, gone) => {
+        expect(leftOut(before, after)).toEqual(gone);
+    });
+
+    const button = (id: string, actionType: string, extensions: string[]): EditorToolbarNodeManifest => ({
+        id, group: id.split(':')[0], priority: 10, icon: 'bi-type', label: id, actionType, actionParams: {}, extensions, stateKeys: [],
+    });
+    const BOLD = button('format:bold', 'tiptap.toggleMark', ['bold']), SOURCE = button('meta:source', 'editor.toggleSourceMode', []);
+    const plain = { toEditor: (stored: string): string => stored, toStorage: (html: string): string => html };
+
+    async function open(html: string, given: { nodes?: EditorToolbarNodeManifest[]; inputs?: Record<string, unknown>; own?: Extension } = {}): Promise<{
+        fixture: ComponentFixture<CoolmsEditorComponent>; root: HTMLElement; editable: () => string | null | undefined; settle: () => Promise<void>;
+    }> {
+        TestBed.configureTestingModule({
+            providers: [provideCoolmsEditor(), { provide: EDITOR_MANIFEST_PROVIDER, useValue: { getProfile: () => given.nodes === undefined ? { contributors: [BOLD, SOURCE], allowedWidgets: ['*'] } : { contributors: given.nodes, allowedWidgets: ['*'] } } }],
+        });
+        const { own } = given;
+        if (own !== undefined) TestBed.inject(EditorExtensionRegistry).register(own.name, () => own);
+        const fixture = TestBed.createComponent(CoolmsEditorComponent), root = fixture.nativeElement as HTMLElement;
+        document.body.appendChild(root);
+        onTestFinished(() => { fixture.destroy(); root.remove(); });
+        for (const [name, value] of Object.entries({ profile: 'page', contentAdapter: plain, ...given.inputs })) fixture.componentRef.setInput(name, value);
+        fixture.componentInstance.content.set(html);
+        const settle = async (): Promise<void> => {
+            for (let i = 0; i < 6; i++) {
+                fixture.detectChanges();
+                await new Promise((resolve) => setTimeout(resolve, 0));
+            }
+            await fixture.whenStable();
+            fixture.detectChanges();
+        };
+        await settle();
+
+        return { fixture, root, settle, editable: () => root.querySelector('.ProseMirror')?.getAttribute('contenteditable') };
+    }
+    const line = (root: HTMLElement): HTMLElement | null => root.querySelector('[data-test="cms-editor-held"]');
+
+    it('opens a template it can give back for writing, and says nothing', async () => {
+        const { root, editable } = await open('<p>Dear <b>{var:name}</b></p>\n<p>One</p>');
+        expect(editable()).toBe('true');
+        expect(line(root)).toBeNull();
+    });
+
+    it('opens a template it would harm for reading only, names what would go, and leaves the text as it was', async () => {
+        const text = '<section class="lead"><p>One</p></section>';
+        const { fixture, root, editable } = await open(text);
+        expect(editable()).toBe('false');
+        expect(line(root)?.textContent).toContain('so it is open for reading only. It would lose <section>, class lead.');
+        expect(getComputedStyle(root.querySelector('.cms-editor__toolbar')!).display, 'no tool can change it').toBe('none');
+        expect(fixture.componentInstance.content()).toBe(text);
+    });
+
+    it.each([
+        ['a mark that is only shown', '<p>Write &#123;css} here.</p>', 'It would lose &#123;.'],
+        ['a mark with a sign that HTML writes another way', '<p>{if:count > 1}One{endif}</p>', 'It would lose {if:count > 1}.'],
+        ['a mark with a no-break space', '<p>Dear {var:name\u00a0escape}</p>', 'It would lose {var:name\u00a0escape}.'],
+    ])('opens a text with %s for reading only, and leaves it as it was', async (_name, text, said) => {
+        const { fixture, root, editable } = await open(text);
+        expect(editable()).toBe('false');
+        expect(line(root)?.textContent).toContain(said);
+        expect(fixture.componentInstance.content()).toBe(text);
+    });
+
+    it('lets no part of the editor change a text before it is known what a save would write', async () => {
+        const text = '<section><p>One</p></section>';
+        let tried = 0;
+        // It changes the text at once, while the editor is still being made.
+        const own = Extension.create({
+            name: 'atOnce',
+            addProseMirrorPlugins: () => [new Plugin({
+                view: (view) => {
+                    tried++;
+                    view.dispatch(view.state.tr.insertText('Own ', 1));
+
+                    return {};
+                },
+            })],
+        });
+        const nodes = [BOLD, SOURCE, button('own:at-once', 'own.none', ['atOnce'])];
+        const held = await open(text, { nodes, own });
+        expect(tried).toBe(1);
+        expect(held.fixture.componentInstance.content(), 'the text that goes to a save').toBe(text);
+        expect(held.root.querySelector('.ProseMirror')?.textContent).toBe('One');
+        expect(held.editable()).toBe('false');
+        TestBed.resetTestingModule();
+        const free = await open(text, { nodes, own, inputs: { holdsBackLosses: false } });
+        expect(free.fixture.componentInstance.content(), 'where nothing is compared the change is made').toBe('<p>Own One</p>');
+    });
+
+    it('lets its source be written, as it is stored, and opens the page for writing once nothing would go', async () => {
+        const text = '<section><p>One</p></section>';
+        const { fixture, root, editable, settle } = await open(text);
+        root.querySelector<HTMLElement>('[data-test="cms-editor-held-source"]')!.click();
+        await settle();
+        const source = root.querySelector<HTMLTextAreaElement>('.cms-editor__source')!;
+        expect(source.value).toBe(text);
+        expect(source.readOnly).toBe(false);
+        expect(line(root), 'the source keeps all').toBeNull();
+        source.value = '<p>Two</p>';
+        source.dispatchEvent(new Event('input'));
+        await settle();
+        [...root.querySelectorAll<HTMLElement>('.cms-editor__toolbar button')].find((one) => one.getAttribute('aria-label')?.includes('ource'))!.click();
+        await settle();
+        expect(editable()).toBe('true');
+        expect(fixture.componentInstance.content()).toBe('<p>Two</p>');
+    });
+
+    it('lets nothing in the page change a text that is held back, not even a control that still answers', async () => {
+        const text = '<section><pre><code class="language-php">$a = 1;</code></pre><div class="callout callout-note" data-callout="note"><p>Two</p></div></section>';
+        const nodes = [button('all:all', 'x', ['codeBlock', 'callout']), SOURCE];
+        const { fixture, root, editable, settle } = await open(text, { nodes });
+        expect(editable()).toBe('false');
+        const [code, kind] = ['.ProseMirror pre', '.callout__body'].map((one) => root.querySelector(one)!.parentElement!.querySelector('select')!);
+        for (const [select, value] of [[code, 'javascript'], [kind, 'warning']] as const) {
+            const was = select.value;
+            expect([...select.options].map((one) => one.value), 'a kind it knows').toContain(value);
+            select.value = value;
+            select.dispatchEvent(new Event('change'));
+            await settle();
+            expect(fixture.componentInstance.content(), 'what a save writes').toBe(text);
+            expect(select.value, 'what the page shows').toBe(was);
+        }
+    });
+
+    it('lets the same controls work in a text it can give back', async () => {
+        const nodes = [button('all:all', 'x', ['codeBlock', 'callout']), SOURCE];
+        const { fixture, root, editable, settle } = await open('<pre><code class="language-php">$a = 1;</code></pre>', { nodes });
+        expect(editable()).toBe('true');
+        const select = root.querySelector('.ProseMirror pre')!.parentElement!.querySelector('select')!;
+        select.value = 'javascript';
+        select.dispatchEvent(new Event('change'));
+        await settle();
+        expect(fixture.componentInstance.content()).toContain('language-javascript');
+        expect(select.value).toBe('javascript');
+    });
+
+    it('stays closed when what a save would write cannot be found out', async () => {
+        const told = vi.spyOn(console, 'error').mockImplementation(() => undefined);
+        onTestFinished(() => told.mockRestore());
+        const contentAdapter = { ...plain, toStorage: (): string => { throw new Error('no'); } };
+        const { fixture, root, editable } = await open('<p>One</p>', { inputs: { contentAdapter } });
+        expect(editable()).toBe('false');
+        expect(line(root)?.querySelector('span')?.textContent).toBe('What a save would keep of this text could not be found out, so it is open for reading only.');
+        expect(fixture.componentInstance.content()).toBe('<p>One</p>');
+        expect(told).toHaveBeenCalledOnce();
+    });
+
+    /** An adapter that has to ask for something first: a text is given to the editor when the test says so. */
+    function slow(): { contentAdapter: { toEditor: (stored: string) => string | Promise<string>; toStorage: (html: string) => string }; waits: Map<string, () => void> } {
+        const waits = new Map<string, () => void>();
+
+        return { waits, contentAdapter: { ...plain, toEditor: (stored) => stored.includes('slow') ? new Promise((resolve) => waits.set(stored, () => resolve(stored))) : stored } };
+    }
+
+    it('never writes the text before into the source of the one that is still coming', async () => {
+        const { waits, contentAdapter } = slow();
+        const { fixture, root, settle } = await open('<p>English</p>', { inputs: { contentAdapter, mountKey: 'en' } });
+        const editor = fixture.componentInstance, next = '<p>slow French</p>';
+        editor.content.set(next);
+        fixture.componentRef.setInput('mountKey', 'fr');
+        await settle();
+        expect([...waits.keys()], 'it is still being asked for').toEqual([next]);
+        [...root.querySelectorAll<HTMLElement>('.cms-editor__toolbar button')].find((one) => one.getAttribute('aria-label')?.includes('ource'))!.click();
+        await settle();
+        expect(root.querySelector<HTMLTextAreaElement>('.cms-editor__source')?.value).toBe(next);
+        waits.get(next)!();
+        await settle();
+        expect(editor.content(), 'and nothing comes over it later').toBe(next);
+        expect(root.querySelector('.ProseMirror')).toBeNull();
+    });
+
+    it('shows the text that was asked for last, whichever comes last', async () => {
+        const { waits, contentAdapter } = slow();
+        const { fixture, root, settle, editable } = await open('<p>English</p>', { inputs: { contentAdapter, mountKey: 'en' } });
+        const [first, last] = ['<section><p>slow French</p></section>', '<p>slow German</p>'];
+        for (const [key, text] of [['fr', first], ['de', last]]) {
+            fixture.componentInstance.content.set(text);
+            fixture.componentRef.setInput('mountKey', key);
+            await settle();
+        }
+        waits.get(last)!();
+        await settle();
+        waits.get(first)!();
+        await settle();
+        expect([...root.querySelectorAll('.ProseMirror')].map((one) => one.textContent)).toEqual(['slow German']);
+        expect(editable(), 'the answer about the other text is not taken for this one').toBe('true');
+        expect(line(root)).toBeNull();
+        expect(fixture.componentInstance.content()).toBe(last);
+    });
+
+    it('holds a template back when its profile was not given, and offers no source then', async () => {
+        const { root, editable } = await open('<p>One <strong>two</strong></p>', { nodes: [] });
+        expect(editable()).toBe('false');
+        expect(line(root)?.textContent).toContain('<strong>');
+        expect(root.querySelector('[data-test="cms-editor-held-source"]')).toBeNull();
+    });
+
+    it('holds back neither a message nor what its host says it may lose, and what its host asks it to', async () => {
+        const text = '<section><p>One</p></section>';
+        expect((await open(text, { inputs: { contentAdapter: null } })).editable(), 'a message').toBe('true');
+        TestBed.resetTestingModule();
+        expect((await open(text, { inputs: { holdsBackLosses: false } })).editable(), 'told not to').toBe('true');
+        TestBed.resetTestingModule();
+        expect((await open(text, { inputs: { contentAdapter: null, holdsBackLosses: true } })).editable(), 'told to').toBe('false');
     });
 });

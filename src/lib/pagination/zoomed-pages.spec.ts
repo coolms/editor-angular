@@ -1,13 +1,21 @@
-import { cellLinesStyle, drawnLine } from '../extensions/table/table-lines';
+import { TestBed, type ComponentFixture } from '@angular/core/testing';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
+import type { FontCatalogue } from '@coolms/document-engine';
+import type { Editor } from '@tiptap/core';
+
+import { CoolmsEditorComponent } from '../editor.component';
+import { EDITOR_MANIFEST_PROVIDER, type EditorToolbarNodeManifest } from '../editor.types';
+import { provideCoolmsEditor } from '../providers/provide-coolms-editor';
+import { loadPaginationEngine } from './engine';
 import { atFullSize } from './measure-at-full-size';
+import { pageInView } from './page-in-view';
+import { paginationKey } from './pagination-extension';
 
 /**
- * The page is measured at full size, whatever zoom it is shown at.
- *
- * Measured at the zoom it was shown at, the dessert test file came out at 13
- * pages at 50% and 75% and 12 at every other zoom: at half size the browser
- * snaps every line to whole device pixels, and dividing the heights by the zoom
- * took away the scale but kept the rounding. These run in a real browser.
+ * A page is laid out once, at full size, and its zoom draws the finished page larger or smaller. Laid out at the zoom it
+ * was shown at, a document had other rows at other zooms: 13 pages at 50% and 75% and 12 at every other. These run in a
+ * real browser.
  */
 describe('atFullSize', () => {
     let surface: HTMLElement;
@@ -15,7 +23,7 @@ describe('atFullSize', () => {
 
     beforeEach(() => {
         surface = document.createElement('div');
-        surface.style.cssText = 'zoom: var(--test-zoom, 1); width: 400px; font: 15px/1.3 sans-serif';
+        surface.style.cssText = 'transform: scale(var(--test-zoom, 1)); transform-origin: 0 0; width: 400px; font: 15px/1.3 sans-serif';
         row = document.createElement('p');
         row.style.margin = '0';
         row.textContent = 'Butter softened with sugar and a pinch of salt, then the eggs one at a time, '.repeat(6);
@@ -24,61 +32,290 @@ describe('atFullSize', () => {
     });
     afterEach(() => surface.remove());
 
-    const showAt = (zoom: number): void => surface.style.setProperty('--test-zoom', String(zoom));
+    const height = (): number => row.getBoundingClientRect().height;
 
-    it('measures what 100% measures, at 50% and 75%', () => {
-        const full = row.getBoundingClientRect().height;
-        for (const zoom of [0.5, 0.75]) {
-            showAt(zoom);
-            expect(row.getBoundingClientRect().height, `shown at ${zoom}`).toBeLessThan(full);
-            expect(atFullSize(surface, zoom, () => row.getBoundingClientRect().height), `measured at ${zoom}`).toBe(full);
-        }
-    });
-
-    it('measures rows with their lines as 100% does, where the lines follow the zoom of the page', () => {
-        const host = document.createElement('div');
-        document.body.appendChild(host).appendChild(surface);
-        surface.style.zoom = 'var(--cms-page-zoom, 1)';
-        // The line of the file is half a point; what is drawn wider than that comes off the space below the row.
-        const line = cellLinesStyle('top:4:000000:single right:0 bottom:0 left:0');
-        surface.innerHTML = `<div style="${line}; height: 20px; margin-bottom: calc(10px - ${drawnLine(0.5)})"></div>`.repeat(10)
-            + '<div style="height: 1px"></div>';
-        const height = (): number => surface.getBoundingClientRect().height;
+    it('measures what 100% measures, at every zoom, and puts the zoom back', () => {
         const full = height();
-        // Not at 200%: there a line is as wide as at 100%, and the control would show nothing.
-        for (const zoom of [0.32, 0.5, 1.31, 1.673]) {
-            host.style.setProperty('--cms-page-zoom', String(zoom));
-            // The control: with the zoom alone at 1 the ten rows add up to another height.
-            surface.style.zoom = '1';
-            expect(Math.abs(height() - full), `the zoom alone, shown at ${zoom}`).toBeGreaterThan(1);
-            surface.style.zoom = 'var(--cms-page-zoom, 1)';
-            expect(atFullSize(surface, zoom, height), `measured at ${zoom}`).toBeCloseTo(full, 1);
-            expect(getComputedStyle(surface).getPropertyValue('--cms-page-zoom').trim(), 'and put back').toBe(String(zoom));
+        const inline = surface.style.transform;
+        for (const zoom of [0.32, 0.5, 1.9]) {
+            surface.style.setProperty('--test-zoom', String(zoom));
+            expect(height(), `drawn at ${zoom}`).toBeCloseTo(full * zoom, 1);
+            expect(atFullSize(surface, height), `measured at ${zoom}`).toBe(full);
+            expect(surface.style.transform, 'its own value, back').toBe(inline);
+            expect(height(), 'and drawn as before').toBeCloseTo(full * zoom, 1);
         }
-        host.remove();
     });
 
-    it('puts the zoom it was shown at back, and an inline zoom too', () => {
-        showAt(0.5);
-        atFullSize(surface, 0.5, () => row.getBoundingClientRect().height);
-        expect(surface.style.getPropertyValue('zoom'), 'its own inline value, back').toBe('var(--test-zoom, 1)');
-        expect(getComputedStyle(surface).zoom).toBe('0.5');
+    it('leaves nothing behind where the zoom comes from a stylesheet, also when the measure throws', () => {
+        surface.style.removeProperty('transform');
+        atFullSize(surface, height);
+        expect(() => atFullSize(surface, () => { throw new Error('no'); })).toThrow('no');
+        expect(surface.style.transform).toBe('');
+    });
+});
 
-        surface.style.setProperty('zoom', '0.75');
-        atFullSize(surface, 0.75, () => 0);
-        expect(surface.style.getPropertyValue('zoom')).toBe('0.75');
+describe('pageInView', () => {
+    /** Six pages of 1000 with 20 between them, under 30 of desk, in a room of 700. */
+    const at = (scrolledPx: number, zoom = 1, count = 6): number => pageInView({
+        count, firstPx: 30, pagePx: 1000 * zoom, pitchPx: 1020 * zoom, scrolledPx, roomPx: 700, allPx: 60 + (count * 1020 - 20) * zoom,
     });
 
-    it('puts it back when the measure throws', () => {
-        showAt(0.5);
-        expect(() => atFullSize(surface, 0.5, () => { throw new Error('no'); })).toThrow('no');
-        expect(getComputedStyle(surface).zoom).toBe('0.5');
+    it('is the page most is seen of', () => {
+        expect([0, 650, 720, 1050, 4100].map((scrolled) => at(scrolled))).toEqual([1, 1, 2, 2, 5]);
     });
 
-    it('touches nothing at 100%', () => {
-        surface.style.setProperty('zoom', '1');
-        let seen = '';
-        atFullSize(surface, 1, () => { seen = surface.style.getPropertyValue('zoom'); });
-        expect(seen).toBe('1');
+    it('is the first of those seen whole, and the last one at the very end', () => {
+        expect(at(0, 0.25)).toBe(1);
+        expect(at(60 + 6100 * 0.25 - 700, 0.25)).toBe(6);
+        expect(at(60 + 6100 - 700)).toBe(6);
+    });
+
+    it('is the first where there is nothing to scroll', () => {
+        expect(at(0, 0.1)).toBe(1);
+        expect(at(0, 1, 1)).toBe(1);
+        expect(at(0, 1, 0)).toBe(1);
+    });
+});
+
+describe('a document of several pages', () => {
+    const TABLE: EditorToolbarNodeManifest = {
+        id: 'block:table', group: 'block', priority: 60, icon: 'table', label: 'Table', actionType: 'tiptap.insertTable',
+        actionParams: {}, extensions: ['table', 'tableRow', 'tableHeader', 'tableCell'], stateKeys: [],
+    };
+    /** Every letter half as wide as it is high: what it is does not matter here, only that the layout has a font to count with. */
+    const FONT = {
+        naturalLineHeight: (px: number) => px * 1.25, ascent: (px: number) => px, descent: (px: number) => px * 0.25,
+        measureAdvance: (text: string, size: number) => ({ widthPt: text.length * size / 2, units: 0, unkernedUnits: 0, kerningUnits: 0, missingGlyphs: 0 }),
+        measureUnkerned: (text: string, size: number) => text.length * size / 2,
+    };
+    const FONTS = { knows: () => true, defaultFamily: 'Test', defaultSizePt: 11, resolve: () => ({ font: FONT, family: 'Test', substitutedFor: null }) };
+    const LINES = ['top', 'right', 'bottom', 'left'].map((side) => `${side}:4:000000:single`).join(' ');
+    const CELL = (text: string): string => `<td colwidth="180" data-lines="${LINES}"><p data-shown-spacing="before:0 after:0 line:259:auto">${text}</p></td>`;
+    const DOC = Array.from({ length: 9 }, (_, i) => `<p>Heading ${i + 1}</p><table data-border-eighths="4"><tbody>`
+        + Array.from({ length: 12 }, (_row, n) => `<tr>${CELL(`Row ${n + 1} of ${i + 1}`)}${CELL(String(n * 37))}</tr>`).join('') + '</tbody></table>').join('')
+        + '<p>The end</p>';
+
+    let frame: HTMLElement;
+    let fixture: ComponentFixture<CoolmsEditorComponent>;
+    let passes: number;
+
+    beforeAll(async () => { await loadPaginationEngine(); });
+    beforeEach(async () => {
+        frame = document.createElement('div');
+        frame.style.cssText = 'position:fixed;left:0;top:0;display:flex;flex-direction:column;width:1000px;height:640px';
+        document.body.appendChild(frame);
+        TestBed.configureTestingModule({
+            providers: [
+                provideHttpClient(), provideHttpClientTesting(), provideCoolmsEditor(),
+                { provide: EDITOR_MANIFEST_PROVIDER, useValue: { getProfile: () => ({ contributors: [TABLE], allowedWidgets: [] }) } },
+            ],
+        });
+        fixture = TestBed.createComponent(CoolmsEditorComponent);
+        (fixture.componentInstance as unknown as { documentFonts: FontCatalogue }).documentFonts = FONTS as unknown as FontCatalogue;
+        // As its host does: the editor has a height of its own, and its desk scrolls in it.
+        (fixture.nativeElement as HTMLElement).style.cssText = 'display: flex; flex-direction: column; flex: 1; min-height: 0';
+        frame.appendChild(fixture.nativeElement as HTMLElement);
+        fixture.componentRef.setInput('profile', 'document');
+        fixture.componentRef.setInput('pageGeometry', { width: '210mm', height: '297mm' });
+        fixture.componentInstance.content.set(DOC);
+        fixture.detectChanges();
+        await settle();
+        passes = 0;
+        editor().on('transaction', ({ transaction }) => { if (transaction.getMeta(paginationKey) !== undefined) passes += 1; });
+    });
+    afterEach(() => { fixture.destroy(); frame.remove(); });
+
+    const settle = async (): Promise<void> => {
+        for (let i = 0; i < 4; i++) {
+            await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+            fixture.detectChanges();
+        }
+    };
+    const editor = (): Editor => (fixture.componentInstance as unknown as { tiptap: Editor }).tiptap;
+    const within = (selector: string): HTMLElement[] => [...frame.querySelectorAll<HTMLElement>(selector)];
+    const page = (): HTMLElement => within('.ProseMirror')[0];
+    const desk = (): HTMLElement => within('.cms-editor__scroll')[0];
+    const scale = (): number => new DOMMatrix(getComputedStyle(page()).transform).a;
+    const says = (): string => within('.cms-editor__pager-label')[0].textContent!.trim();
+    const sheets = (): DOMRect[] => within('.cms-editor__sheet').map((sheet) => sheet.getBoundingClientRect());
+    /** "Fit", or a percentage of the list. */
+    const show = async (zoom: 'fit' | number): Promise<void> => {
+        const component = fixture.componentInstance as unknown as { applyZoom(zoom: number): void; resetZoom(): void };
+        if (zoom === 'fit') component.resetZoom(); else component.applyZoom(zoom);
+        await settle();
+    };
+    /** Where every heading, row and sheet is on the paper, in its own pixels, from the page's corner. */
+    const places = (): number[][] => {
+        const by = scale(), corner = page().getBoundingClientRect();
+        return within('.ProseMirror p, .ProseMirror tr, .cms-editor__sheet').map((one) => {
+            const box = one.getBoundingClientRect();
+            return [(box.left - corner.left) / by, (box.top - corner.top) / by, box.width / by, box.height / by];
+        });
+    };
+    const apart = (a: number[][], b: number[][]): number => Math.max(...a.flatMap((box, i) => box.map((n, k) => Math.abs(n - b[i][k]))));
+
+    it('stands the same as it opens at Fit, at 100%, at 190% and at a half, and no zoom lays it out again', async () => {
+        const opened = places();
+        expect(scale(), 'the subject: Fit is another size').toBeGreaterThan(1.1);
+        expect(sheets().length, 'and there are pages to break').toBeGreaterThan(2);
+        for (const zoom of [1, 1.9, 0.5, 'fit'] as const) {
+            await show(zoom);
+            if (zoom !== 'fit') expect(scale()).toBeCloseTo(zoom, 2);
+            expect(apart(places(), opened), `at ${zoom}`).toBeLessThan(0.05);
+        }
+        expect(passes, 'not laid out for a zoom').toBe(0);
+
+        // The control: laid out at the zoom, as the browser does by its own `zoom`, the same page stands elsewhere.
+        page().style.transform = 'none';
+        page().style.zoom = '0.5';
+        const byBrowser = within('.ProseMirror tr').map((row) => row.getBoundingClientRect().height / 0.5);
+        page().style.zoom = '1';
+        const byUs = within('.ProseMirror tr').map((row) => row.getBoundingClientRect().height);
+        expect(Math.max(...byBrowser.map((height, i) => Math.abs(height - byUs[i]))), 'the control').toBeGreaterThan(0.2);
+    });
+
+    it('begins every page at its top margin in the very frame it is laid out in', () => {
+        const component = fixture.componentInstance as unknown as { repaginate(): void };
+        editor().commands.insertContentAt(0, '<p>A line more</p><p>And one</p>');
+        component.repaginate();
+        const by = scale(), papers = sheets();
+        const firsts = within('.ProseMirror .cms-page-gap').map((gap) => {
+            const last = gap.matches('tr') ? gap : gap.closest('.ProseMirror > *')!;
+            return last.getBoundingClientRect().bottom;
+        });
+        expect(firsts.length).toBe(papers.length - 1);
+        firsts.forEach((bottom, i) => expect(Math.abs((bottom - papers[i + 1].top) / by - 20 / 25.4 * 96), `page ${i + 2}`).toBeLessThan(1));
+    });
+
+    it('scrolls as far as its last page goes, and the paper lies under the text', async () => {
+        for (const zoom of ['fit', 0.5, 1.9] as const) {
+            await show(zoom);
+            desk().scrollTop = desk().scrollHeight;
+            const papers = sheets(), text = page().getBoundingClientRect();
+            const below = desk().scrollHeight - desk().scrollTop - (papers.at(-1)!.bottom - desk().getBoundingClientRect().top);
+            expect(below, `under the last page at ${zoom}`).toBeCloseTo(32, 0);
+            for (const paper of papers) {
+                expect(paper.left, `left at ${zoom}`).toBeCloseTo(text.left, 1);
+                expect(paper.width, `width at ${zoom}`).toBeCloseTo(text.width, 1);
+            }
+            expect(papers[0].top).toBeCloseTo(text.top, 1);
+            const room = desk().getBoundingClientRect();
+            if (zoom !== 1.9) {
+                expect(papers[0].left - room.left, `in the middle at ${zoom}`).toBeCloseTo(room.right - papers[0].right, 0);
+                expect(desk().scrollWidth, `nothing beside it at ${zoom}`).toBe(desk().clientWidth);
+            } else {
+                expect(desk().scrollWidth - papers[0].width, 'the desk on both sides').toBeCloseTo(48, 0);
+            }
+            desk().scrollTop = 0;
+        }
+    });
+
+    it('scrolls no further for a floating table: the desk ends under the last page at every zoom', async () => {
+        const rows = Array.from({ length: 12 }, (_row, n) => `<tr>${CELL(`Beside ${n + 1}`)}</tr>`).join('');
+        editor().commands.insertContentAt(editor().state.doc.content.size, `<table data-float="h:margin xspec:right v:text y:0"><tbody>${rows}</tbody></table><p>The text beside it</p>`);
+        (fixture.componentInstance as unknown as { repaginate(): void }).repaginate();
+        await settle();
+        const floating = within('[data-floating]').at(-1);
+        expect(floating && getComputedStyle(floating).float, 'the subject').toMatch(/left|right/);
+        for (const zoom of [0.4, 0.75, 1, 1.9]) {
+            await show(zoom);
+            desk().scrollTop = desk().scrollHeight;
+            expect(desk().getBoundingClientRect().bottom - sheets().at(-1)!.bottom, `under the last page at ${zoom}`).toBeCloseTo(32, 0);
+        }
+    });
+
+    it('finds the letter a pointer is over', async () => {
+        for (const zoom of [0.5, 1.9]) {
+            await show(zoom);
+            const cell = within('.ProseMirror td p').find((p) => p.textContent === 'Row 9 of 1')!;
+            cell.scrollIntoView({ block: 'center' });
+            const range = document.createRange();
+            range.setStart(cell.firstChild!, 4);
+            range.setEnd(cell.firstChild!, 5);
+            const letter = range.getBoundingClientRect();
+            const found = editor().view.posAtCoords({ left: letter.left + 1, top: letter.top + letter.height / 2 });
+            expect(found?.pos, `at ${zoom}`).toBe(editor().view.posAtDOM(cell.firstChild!, 4));
+        }
+    });
+
+    it('names the page that is seen, wherever the caret is', async () => {
+        const count = sheets().length;
+        expect(desk().clientHeight, 'the subject: the desk scrolls').toBeLessThan(640);
+        expect(says()).toBe(`Page 1 of ${count}`);
+        for (const n of [3, 2]) {
+            desk().scrollTop += sheets()[n - 1].top - desk().getBoundingClientRect().top - 20;
+            await settle();
+            expect(says()).toBe(`Page ${n} of ${count}`);
+        }
+        desk().scrollTop = desk().scrollHeight;
+        await settle();
+        expect(says()).toBe(`Page ${count} of ${count}`);
+        expect(editor().state.selection.from, 'the caret stays').toBeLessThan(3);
+    });
+
+    it('turns a page at a time to the top of the desk, and back from the end', async () => {
+        const [back, on] = ['Previous page', 'Next page'].map((title) => within(`[title="${title}"]`)[0] as HTMLButtonElement);
+        const count = sheets().length;
+        for (const zoom of ['fit', 0.5] as const) {
+            await show(zoom);
+            for (let n = 2; n <= count; n++) {
+                on.click();
+                await settle();
+                expect(says(), `on, at ${zoom}`).toBe(`Page ${n} of ${count}`);
+            }
+            expect(on.disabled).toBe(true);
+            for (let n = count - 1; n >= 1; n--) {
+                back.click();
+                await settle();
+                expect(says(), `back, at ${zoom}`).toBe(`Page ${n} of ${count}`);
+            }
+            expect([back.disabled, desk().scrollTop]).toEqual([true, 0]);
+        }
+        await show('fit');
+        on.click();
+        await settle();
+        const top = sheets()[1].top - desk().getBoundingClientRect().top;
+        expect(top >= 0 && top < 32, `its sheet ${top} below the top of the desk`).toBe(true);
+        expect(editor().state.selection.from, 'the caret came along').toBeGreaterThan(100);
+    });
+
+    it('counts with the zoom the page is drawn at, or the last of many pages would be missed', async () => {
+        const component = fixture.componentInstance as unknown as { zoomNow(): number };
+        const widths = [1000, 987, 941];
+        for (const width of widths) {
+            frame.style.width = `${width}px`;
+            await settle();
+            expect(component.zoomNow(), `at ${width}`).toBeCloseTo(scale(), 6);
+        }
+        await show(1.23456);
+        expect(component.zoomNow(), 'a pinch ends anywhere').toBeCloseTo(scale(), 6);
+    });
+
+    it('keeps what stands at the top of the desk there when the zoom changes', async () => {
+        const row = within('.ProseMirror td p').find((p) => p.textContent === 'Row 5 of 4')!;
+        const top = (): number => row.getBoundingClientRect().top - desk().getBoundingClientRect().top;
+        desk().scrollTop += top();
+        await settle();
+        const before = says();
+        for (const zoom of [1.9, 0.75, 'fit'] as const) {
+            await show(zoom);
+            expect(Math.abs(top()), `at ${zoom}`).toBeLessThan(3);
+        }
+        expect(says()).toBe(before);
+    });
+
+    it('is laid out again on a screen of another ratio, whose lines are other whole pixels', async () => {
+        const own = Object.getOwnPropertyDescriptor(window, 'devicePixelRatio');
+        frame.style.width = '980px';
+        await settle();
+        expect(passes, 'not for another width').toBe(0);
+        Object.defineProperty(window, 'devicePixelRatio', { value: 1.25, configurable: true });
+        try {
+            frame.style.width = '960px';
+            await settle();
+            expect(passes).toBeGreaterThan(0);
+        } finally {
+            if (own) Object.defineProperty(window, 'devicePixelRatio', own); else delete (window as { devicePixelRatio?: number }).devicePixelRatio;
+        }
     });
 });

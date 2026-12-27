@@ -21,6 +21,33 @@ predate this file would be a worse record than not having them.
 - **A line break inside a paragraph counts when pages are laid out**: the paragraph was counted one line short for each.
 - **The leader of a tab is drawn**: the dots, dashes or line up to its stop, as before the page number of a table of
   contents. The room of the tab was there and had no height in a document laid out in pages.
+- **A text the editor cannot give back whole is opened for reading only**, with a line that names what a save would have lost: an
+  element, a class, a picture, a script. It holds for a stored template, which is written over its file; the source can still be
+  edited where the profile offers it, and shows the text as it is stored. `holdsBackLosses` turns it on or off. A template with a
+  section or a plain picture lost it silently at the first save. The two texts have to be the same, one thing after the other, and
+  the marks of a template sign for sign: a brace written as an entity, which shows a mark, is not the brace that makes one. What the
+  editor adds to every table, link and list item is let pass by name.
+- **A table is taken in the hand, as in Word**: left of a row and above a column the pointer is an arrow, a press selects the
+  row or the column and a drag several; a handle at the corner selects the whole table. A drag of that handle moves a table of
+  the text above or below other blocks, and a line shows where it will stand. Beside another table and at the end of the text it
+  gets an empty paragraph after it: a Word file draws two tables with nothing between them as one. The letters of all selected
+  cells look alike; those of the last one had the colour of selected text.
+- **The line between two columns, and the one under a row, follow the hand** at every zoom: what one column gains the next one
+  gives, and the other columns stay. The line went too far on a page drawn large and widened the table.
+- **The tools of a table and of a picture say what is selected now**: the height and the repeat of a row, and the size and the
+  words of a picture, stayed those of the row or the picture that was selected first.
+- **The table tools act on every selected row**: the height and the repeat on each page were set on one. Deleting every row or
+  every column deletes the table, also with one column or one row selected, and an indent given to a column leaves the cells beside it alone.
+- **The page stays under the hand**: the row of table tools came with the press and pushed the page down, so a drag over cells
+  began in another row than the one pressed.
+- **The handle at the margin drags a block again** and stands beside the page; a table has its own.
+- **The zoom only draws the page**: a document is laid out once, at 100%, and its zoom draws the finished page larger or
+  smaller. The browser set the lines anew at every zoom, and a table could stand a few points elsewhere at one than at
+  another. It is laid out again when its fonts arrive, when it changes, for other paper and on a screen of another ratio.
+  What stands at the top of the pane stays there when the zoom changes.
+- **The page number is that of the page that is seen**: it follows the scroll, where it named the page of the caret. The
+  buttons beside it bring a page to the top.
+- **A file that opens is never seen with its pages too low**, not for one frame either.
 - **A row keeps that its height is exact or decided by its content, and that it is not broken across pages** (`data-row-rule`,
   `data-cant-split`): a save dropped all three. A height given to a row sized to its content is heeded.
 - **A space at the end of a line of a page hangs over its edge**, as in Word. It had to fit as well, so a word that just

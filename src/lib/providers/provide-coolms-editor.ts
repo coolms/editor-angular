@@ -161,9 +161,10 @@ export function provideCoolmsEditor(): Provider[] {
                 extensions.register('gridRow',     () => GridRowNode);
                 extensions.register('gridColumn',  () => GridColumnNode);
                 // Tabular-data primitives -- Tiptap's stock table extensions.
-                // `Table.configure({ resizable: true })` enables column
-                // resize handles built into the extension; behaviour mirrors
-                // the gridColumn resize NodeView at the table level. The cell +
+                // `resizable` draws the columns at their widths. The stock lines to
+                // drag are switched off (nothing is as near as that): they count
+                // the way of the pointer without the zoom and make the table wider
+                // for every column, see table-hands. The cell +
                 // header units are the `CmsTableCell` / `CmsTableHeader`
                 // subclasses that add the `align` attribute (column alignment
                 // -> Bootstrap `text-*` class; no inline style).
@@ -171,7 +172,7 @@ export function provideCoolmsEditor(): Provider[] {
                 // border and cell-margin attributes, without which a
                 // borderless imported table grows borders on its first save
                 //.
-                extensions.register('table',       () => CmsTable.configure({ resizable: true }));
+                extensions.register('table',       () => CmsTable.configure({ resizable: true, handleWidth: Number.NEGATIVE_INFINITY }));
                 // CmsTableRow, not the stock TableRow: it adds the `height`
                 // attribute a `w:trHeight` is written from.
                 extensions.register('tableRow',    () => CmsTableRow);

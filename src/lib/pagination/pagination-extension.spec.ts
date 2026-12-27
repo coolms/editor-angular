@@ -55,7 +55,7 @@ describe('alignPages', () => {
     };
     /** How far each page begins below the top margin it should begin at. */
     const off = (): number[] => {
-        const zoom = Number.parseFloat(getComputedStyle(editor.view.dom).zoom) || 1;
+        const zoom = editor.view.dom.getBoundingClientRect().width / editor.view.dom.offsetWidth;
         const top = editor.view.dom.getBoundingClientRect().top;
         return [...editor.view.dom.querySelectorAll('p')].slice(1)
             .map((p, i) => (p.getBoundingClientRect().top - top) / zoom - (i + 1) * PITCH - MARGIN);
@@ -64,7 +64,7 @@ describe('alignPages', () => {
 
     it('starts each page at its top margin, at every zoom, and rests then', () => {
         for (const zoom of ['1', '1.673', '0.5']) {
-            editor.view.dom.style.setProperty('zoom', zoom);
+            editor.view.dom.style.transform = `scale(${zoom})`;
             lay(200, 250, 310);
             expect(Math.max(...off().map(Math.abs)), `the subject at ${zoom}: they begin elsewhere`).toBeGreaterThan(20);
             alignPages(editor.view, PITCH, MARGIN);

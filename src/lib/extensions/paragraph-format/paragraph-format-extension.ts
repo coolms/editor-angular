@@ -185,7 +185,8 @@ export const CmsParagraphFormatExtension = Extension.create({
             },
             indentParagraph: (by: 1 | -1) => ({ tr, state, dispatch }) => {
                 let changed = false;
-                state.doc.nodesBetween(state.selection.from, state.selection.to, (node, pos, parent) => {
+                // Range by range: the cells of a column are not all that stands between its first and its last.
+                for (const { $from, $to } of state.selection.ranges) state.doc.nodesBetween($from.pos, $to.pos, (node, pos, parent) => {
                     if (node.type.name === 'listItem') return false;
                     if (!FORMATTED.includes(node.type.name) || parent?.type.name === 'listItem') return true;
                     // From where it stands on the page, which its style may have set; what it states itself changes.
