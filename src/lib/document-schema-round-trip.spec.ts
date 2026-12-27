@@ -920,20 +920,28 @@ describe('a link in the text', () => {
 describe('a text the editor cannot give back whole', () => {
     it.each([
         ['the same text', '<p>One</p>', '<p>One</p>'],
-        ['attributes in another order', '<a href="/x" title="X">One</a>', '<p><a title="X" href="/x">One</a></p>'],
+        ['attributes in another order', '<p><a href="/x" title="X">One</a></p>', '<p><a title="X" href="/x">One</a></p>'],
         ['white space between and inside blocks', '<ul>\n  <li>One\n two</li>\n</ul>', '<ul><li><p>One two</p></li></ul>'],
         ['an entity written as its letter', '<p>a&nbsp;&mdash; &#8364; &amp; b</p>', '<p>a\u00a0\u2014 \u20ac &amp; b</p>'],
         ['b and i, and one mark inside the other', '<p><b>a <i>b</i></b><del>c</del></p>', '<p><strong>a </strong><em><strong>b</strong></em><s>c</s></p>'],
         ['an empty paragraph', '<p>One</p><p></p><p><br></p>', '<p>One</p>'],
         ['a line break at the end of a block', '<p>One<br></p>', '<p>One</p>'],
-        ['text without a paragraph, and one more class', 'One <span>two</span>', '<p class="x">One two</p>'],
+        ['an element around words that says nothing of them', '<p>One <span>two</span></p>', '<p>One two</p>'],
+        ['the first words of an item and of a cell in a paragraph of their own', '<ul><li>One<ul><li>Two</li></ul></li></ul><table><tr><th>Three</th></tr></table>', '<ul><li><p>One</p><ul><li><p>Two</p></li></ul></li></ul><table><tbody><tr><th><p>Three</p></th></tr></tbody></table>'],
+        ['the columns and the width the editor gives a table', '<table><tr><td>One</td></tr></table>', '<table data-border-color="" style="min-width: 25px;"><colgroup><col style="min-width: 25px;"></colgroup><tbody><tr><td><p>One</p></td></tr></tbody></table>'],
+        ['what the editor says of every link', '<p><a href="/x">One</a></p>', '<p><a target="_blank" rel="noopener noreferrer nofollow" href="/x">One</a></p>'],
+        ['a link the editor takes apart', '<p><a href="/x">One<b>two</b></a></p>', '<p><a href="/x">One</a><strong><a href="/x">two</a></strong></p>'],
+        ['a table with one body, named or not', '<table><thead><tr><th>One</th></tr></thead><tr><td>Two</td></tr></table>', '<table><thead><tr><th>One</th></tr></thead><tbody><tr><td>Two</td></tr></tbody></table>'],
+        ['line ends of another system', '<p>One</p>\r\n<pre><code>a\r\n  b</code></pre>', '<p>One</p><pre><code>a\n  b</code></pre>'],
         ['a style in other writing', '<p style="text-align:CENTER; color:#ff0000">One</p>', '<p style="color: rgb(255, 0, 0); text-align: center;">One</p>'],
         ['the body of a table, and a cell over one column', '<table><tr><td colspan="1">One</td></tr></table>', '<table><tbody><tr><td><p>One</p></td></tr></tbody></table>'],
         ['a widget with its words in another order', '{widget:media:42 size="s" align="left"}', '<p>{widget:media:42 align="left" size="s"}</p>'],
         ['a mark of a template', '<p>Dear {var:name escape}, a &lt; b</p>', '<p>Dear {var:name escape}, a &lt; b</p>'],
+        ['a mark in other white space, its signs as they were', '<p>{var:a\n  default:`b &amp; c`}{if:a &gt; 1}</p>', '<p>{var:a default:`b &amp; c`}{if:a &gt; 1}</p>'],
+        ['a brace and a backtick shown, each entity in another writing', '<p title="&lcub;a&rcub;">&lbrace;a&rbrace; &#x7B;&#0125; &grave;</p>', '<p title="&#123;a&#125;">&#123;a&#125; &#123;&#125; &#96;</p>'],
         ['a sign written by its number', '<p>&#128512; One</p>', '<p>\u{1F600} One</p>'],
         ['the first and the last line end of a program', '<pre><code>\na\n b\n</code></pre>', '<pre><code>a\n b</code></pre>'],
-        ['a link around a picture and a widget', '<a href="/x"><img src="/a.png"> {widget:media:42}</a>', '<p><a href="/x"><img src="/a.png">{widget:media:42}</a></p>'],
+        ['a link around a picture and a widget', '<p><a href="/x"><img src="/a.png"> {widget:media:42}</a></p>', '<p><a href="/x"><img src="/a.png"></a> <a href="/x">{widget:media:42}</a></p>'],
         ['nothing at all', ' ', '<p></p>'],
     ])('says of %s that nothing went', (_name, before, after) => {
         expect(leftOut(before, after)).toEqual([]);
@@ -959,7 +967,55 @@ describe('a text the editor cannot give back whole', () => {
         ['a word', '<p>One two</p>', '<p>One</p>', ['some of its words']],
         ['the lines of a program', '<pre><code>a\nb</code></pre>', '<pre><code>a b</code></pre>', ['some of its lines']],
         ['a line break between words', '<p>One<br>two</p>', '<p>One two</p>', ['<br>']],
-        ['a mark that left its table', '<table>{for:a}<tr><td>One</td></tr>{/for}</table>', '<p>{for:a}{/for}</p><table><tr><td>One</td></tr></table>', ['the order of its parts']],
+        ...['&#123;', '&#0123;', '&#x7b;', '&#X7B;', '&lcub;', '&lbrace;'].map((brace): [string, string, string, string[]] =>
+            [`a brace shown as ${brace} that would begin a mark`, `<p>Write ${brace}css}</p>`, '<p>Write {css}</p>', ['&#123;']]),
+        ...['&#125;', '&#x7D;', '&rcub;', '&rbrace;'].map((brace): [string, string, string, string[]] =>
+            [`a brace shown as ${brace} that would end a mark`, `<p>{var:a${brace}</p>`, '<p>{var:a}</p>', ['&#125;']]),
+        ...['&#96;', '&#x60;', '&grave;'].map((tick): [string, string, string, string[]] =>
+            [`a backtick shown as ${tick}`, `<p>${tick}a${tick}</p>`, '<p>`a`</p>', ['&#96; 2 times']]),
+        ['a mark shown in a program', '<pre><code>a\n&#123;include:`b`}</code></pre>', '<pre><code>a\n{include:`b`}</code></pre>', ['&#123;']],
+        ['a mark shown in an attribute', '<p title="&#123;css}">One</p>', '<p title="{css}">One</p>', ['title &#123;css}']],
+        ['a mark shown with two braces', '<p>{{var:a}}</p>', '<p>{var:a}</p>', ['{{', '}}']],
+        ['a mark in a brace that two braces would show', '<p>{<span>{var:a}</span>}</p>', '<p>{{var:a}}</p>', ['{var:a}']],
+        ['a style of a template', '{css}\n.a { top: 0; }\n{endcss}\n<p>One</p>', '<p>{css} .a { top: 0; } {endcss}</p><p>One</p>', ['{css}']],
+        ['a program of a template', '<p>{js}a > b{endjs}</p>', '<p>{js}a &gt; b{endjs}</p>', ['{js}']],
+        ['a comment of a template that names a style', '<p>{comment}\n {css} & {endcomment}One</p>', '<p>{comment}\n {css} &amp; {endcomment}One</p>', ['{comment}']],
+        ['a mark with braces in a quoted text', '<p>{var:a default:`{b} > c`}</p>', '<p>{var:a default:`{b} &gt; c`}</p>', ['{var:a default:`{b} > c`}']],
+        ['a mark with an element in a quoted text', '<p>{var:a default:`<b>x</b> > c`}</p>', '<p>{var:a default:`<strong>x</strong> &gt; c`}</p>', ['{var:a default:`<b>x</b> > c`}']],
+        ['a widget with a lone sign in a quoted text', '<p>{widget:link:url label=`a > b`}</p>', '<p>{widget:link:url label=`a &gt; b`}</p>', ['label=`a > b`']],
+        ['a mark in a class whose sign comes back as an entity', '<p class="a {if:b > 1}c{endif}">One</p>', '<p class="a {if:b &gt; 1}c{endif}">One</p>', ['class >']],
+        ['a mark that would only be shown', '<p>{css}</p>', '<p>&#123;css}</p>', ['{css}']],
+        ['a mark whose signs come back as entities', '<p>{if:a > 1}One{endif}</p>', '<p>{if:a &gt; 1}One{endif}</p>', ['{if:a > 1}']],
+        ['a mark whose space comes back as a no-break space', '<p>{var:a escape}</p>', '<p>{var:a\u00a0escape}</p>', ['{var:a escape}']],
+        ['a mark whose entity comes back as its sign', '<p>{var:a default:`b &quot;c&quot;`}</p>', '<p>{var:a default:`b "c"`}</p>', ['{var:a default:`b &quot;c&quot;`}']],
+        ['a mark in an attribute whose sign comes back as an entity', '<a href="{var:a default:`/?b&c`}">One</a>', '<a href="{var:a default:`/?b&amp;c`}">One</a>', ['href {var:a default:`/?b&c`}']],
+        ['a widget whose sign comes back as an entity', '{widget:link:url label=`a&b`}', '{widget:link:url label=`a&amp;b`}', ['label=`a&b`']],
+        ['a mark that left its table', '<table>{for:a}<tr><td>One</td></tr>{/for}</table>', '<p>{for:a}{/for}</p><table><tr><td>One</td></tr></table>', ['the way it is written']],
+        ['two marks that changed places', '<p>{var:a} {var:b}</p>', '<p>{var:b} {var:a}</p>', ['the order of its parts']],
+        ['a space between two words', '<p><b>One</b> <i>two</i></p>', '<p><strong>One</strong><em>two</em></p>', ['the way it is written']],
+        ['a space beside a comment', '<p>One <!-- x -->two</p>', '<p>One<!-- x -->two</p>', ['the way it is written']],
+        ['two keys side by side', '<p><code>Ctrl</code><code>C</code></p>', '<p><code>CtrlC</code></p>', ['the way it is written']],
+        ['two badges side by side', '<p><span class="x">A</span><span class="x">B</span></p>', '<p><span class="x">AB</span></p>', ['the way it is written']],
+        ['a class of a line break', '<p>One<br class="x">two</p>', '<p>One<br>two</p>', ['class x']],
+        ['a class of a line break at the end', '<p>One<br class="x"></p>', '<p>One</p>', ['<br>', 'class x']],
+        ['a class of an empty paragraph', '<p class="x"><h2>One</h2>', '<h2>One</h2>', ['<p>', 'class x']],
+        ['the second body of a table', '<table><tbody><tr><td>One</td></tr></tbody><tbody><tr><td>Two</td></tr></tbody></table>', '<table><tbody><tr><td>One</td></tr><tr><td>Two</td></tr></tbody></table>', ['<tbody>']],
+        ['a width a column did not have', '<table><tr><td>One</td></tr></table>', '<table><colgroup><col style="width: 200px;"></colgroup><tbody><tr><td>One</td></tr></tbody></table>', ['the way it is written']],
+        ['a widget in an attribute whose sign comes back as an entity', '<p title="{widget:link:url label=`a & b`}">One</p>', '<p title="{widget:link:url label=`a &amp; b`}">One</p>', ['title {widget:link:url label=`a & b`}']],
+        ['a no-break space', '<p>One&nbsp;two</p>', '<p>One two</p>', ['some of its words']],
+        ['the end of a paragraph', '<p>One</p>two', '<p>Onetwo</p>', ['the order of its parts']],
+        ['a text that stood in no paragraph', '{include:head}', '<p>{include:head}</p>', ['the way it is written']],
+        ['a paragraph in a part that stood without one', '<section>One</section>', '<section><p>One</p></section>', ['the way it is written']],
+        ['a class on the paragraph around an item', '<ul><li>One</li></ul>', '<ul><li><p class="x">One</p></li></ul>', ['the way it is written']],
+        ['a title a link did not have', '<p><a href="/x">One</a></p>', '<p><a href="/x" title="X">One</a></p>', ['the way it is written']],
+        ['a width a table did not have', '<table><tr><td>One</td></tr></table>', '<table style="width: 100%"><tbody><tr><td>One</td></tr></tbody></table>', ['the way it is written']],
+        ['a class that was not there', '<p>One</p>', '<p class="x">One</p>', ['the way it is written']],
+        ['an element that was not there', '<p>One</p>', '<div><p>One</p></div>', ['the way it is written']],
+        ['a part at the end that was not there', '<p>One</p>', '<p>One</p><hr>', ['the way it is written']],
+        ['how far a line of a program stands in', '<pre><code>  a\n    b</code></pre>', '<pre><code>  a\n  b</code></pre>', ['the way it is written']],
+        ['a declaration no browser knows', '<p style="color: red; mso-a: b">One</p>', '<p style="color: red">One</p>', ['style mso-a: b']],
+        ['a declaration that outweighs the others', '<p style="color: red !important">One</p>', '<p style="color: red">One</p>', ['style color: red !important']],
+        ['the spaces in what an attribute says', '<p title="One  two">Three</p>', '<p title="One two">Three</p>', ['title One  two']],
     ])('names %s', (_name, before, after, gone) => {
         expect(leftOut(before, after)).toEqual(gone);
     });
@@ -1009,6 +1065,17 @@ describe('a text the editor cannot give back whole', () => {
         expect(editable()).toBe('false');
         expect(line(root)?.textContent).toContain('so it is open for reading only. It would lose <section>, class lead.');
         expect(getComputedStyle(root.querySelector('.cms-editor__toolbar')!).display, 'no tool can change it').toBe('none');
+        expect(fixture.componentInstance.content()).toBe(text);
+    });
+
+    it.each([
+        ['a mark that is only shown', '<p>Write &#123;css} here.</p>', 'It would lose &#123;.'],
+        ['a mark with a sign that HTML writes another way', '<p>{if:count > 1}One{endif}</p>', 'It would lose {if:count > 1}.'],
+        ['a mark with a no-break space', '<p>Dear {var:name\u00a0escape}</p>', 'It would lose {var:name\u00a0escape}.'],
+    ])('opens a text with %s for reading only, and leaves it as it was', async (_name, text, said) => {
+        const { fixture, root, editable } = await open(text);
+        expect(editable()).toBe('false');
+        expect(line(root)?.textContent).toContain(said);
         expect(fixture.componentInstance.content()).toBe(text);
     });
 
