@@ -31,6 +31,11 @@ import { rulesAboveRows } from './table-from-file';
 /** The attribute a repeating header row carries. Mirrors `TableMapper::ROW_REPEAT_ATTRIBUTE`. */
 export const REPEAT_HEADER_ATTRIBUTE = 'data-repeat-header';
 
+/** How a row's height is meant, beside `data-height`, and the mark of a row that is not broken across pages: as the server writes them. */
+export const ROW_RULE_ATTRIBUTE = 'data-row-rule';
+export const CANT_SPLIT_ATTRIBUTE = 'data-cant-split';
+export type RowRule = 'exact' | 'auto';
+
 /**
  * A row's stated height, drawn: the browser draws the row at least that tall, as Word draws an at-least height and as
  * the layout engine counts it (see flow-blocks). Without it the engine counted a dessert.docx row at 24px while the
@@ -100,6 +105,26 @@ export const CmsTableRow = TableRow.extend({
                 parseHTML: (element: HTMLElement): boolean => element.hasAttribute(REPEAT_HEADER_ATTRIBUTE),
                 renderHTML: (attrs: Record<string, unknown>): Record<string, string> =>
                     (true === attrs['repeatHeader'] ? { [REPEAT_HEADER_ATTRIBUTE]: '' } : {}),
+            },
+            /**
+             * How the height is meant (`w:hRule`): `exact` whatever the row holds, `auto` sized to its content whatever the
+             * height says; none, the height is a floor. Kept and written back; every row is drawn with its height as a floor.
+             */
+            heightRule: {
+                default: null as RowRule | null,
+                parseHTML: (element: HTMLElement): RowRule | null => {
+                    const rule = element.getAttribute(ROW_RULE_ATTRIBUTE);
+                    return rule === 'exact' || rule === 'auto' ? rule : null;
+                },
+                renderHTML: (attrs: Record<string, unknown>): Record<string, string> =>
+                    (typeof attrs['heightRule'] === 'string' ? { [ROW_RULE_ATTRIBUTE]: attrs['heightRule'] } : {}),
+            },
+            /** The row goes to the next page whole rather than break across it (`w:cantSplit`). Kept and written back. */
+            cantSplit: {
+                default: false,
+                parseHTML: (element: HTMLElement): boolean => element.hasAttribute(CANT_SPLIT_ATTRIBUTE),
+                renderHTML: (attrs: Record<string, unknown>): Record<string, string> =>
+                    (true === attrs['cantSplit'] ? { [CANT_SPLIT_ATTRIBUTE]: '' } : {}),
             },
             height: {
                 default: null as number | null,

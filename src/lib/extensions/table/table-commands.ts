@@ -156,12 +156,12 @@ export function setRowHeight(editor: Editor, points: number | null): boolean {
             continue;
         }
 
-        view.dispatch(state.tr.setNodeMarkup($from.before(depth), undefined, {
-            ...node.attrs,
-            // Null CLEARS, which is the only way back to "as tall as the
-            // tallest cell" -- there is no separate button for unset.
-            height: null !== points && points > 0 ? points : null,
-        }));
+        // Null CLEARS, which is the only way back to "as tall as the
+        // tallest cell" -- there is no separate button for unset.
+        const height = null !== points && points > 0 ? points : null;
+        // A row sized to its content alone would ignore the height it is given; an exact one stays exact.
+        const heightRule = null !== height && 'exact' === node.attrs['heightRule'] ? 'exact' : null;
+        view.dispatch(state.tr.setNodeMarkup($from.before(depth), undefined, { ...node.attrs, height, heightRule }));
 
         return true;
     }
