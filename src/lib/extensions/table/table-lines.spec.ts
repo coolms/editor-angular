@@ -157,7 +157,7 @@ describe("a table from a file: its cells' lines, margins and spacing", () => {
             }
         });
 
-        it('gives a table from a file the same rows and the same room for text at every zoom', async () => {
+        it('gives a table from a file the same rows and the same room for text on every screen', async () => {
             const host = (): HTMLElement => fixture.nativeElement as HTMLElement;
             const lines = ['top', 'right', 'bottom', 'left'].map((side) => `${side}:4:000000:single`).join(' ');
             const p = '<p data-shown-spacing="before:0 after:0 line:240:auto">';
@@ -168,7 +168,8 @@ describe("a table from a file: its cells' lines, margins and spacing", () => {
             const page = host().querySelector<HTMLElement>('.ProseMirror')!;
             const seen: { zoom: number; drawn: number; step: number; stated: number; room: number }[] = [];
             for (const zoom of [1, 0.32, 1.31, 1.673, 2]) {
-                host().style.setProperty('--cms-page-zoom', String(zoom));
+                // What a browser does by its own zoom, in place of the page's: a screen of another ratio, whose pixel is another part of a line.
+                host().style.setProperty('--cms-screen-ratio', String(zoom));
                 page.style.zoom = String(zoom);
                 await settle();
                 const tops = [...page.querySelectorAll('tr')].map((row) => row.getBoundingClientRect().top / zoom);

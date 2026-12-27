@@ -85,7 +85,7 @@ function sidePadding(table: PmNode, row: PmNode, index: number, side: 'left' | '
 /**
  * What comes off the space below the last paragraph of a cell: half of what the lines above and below its row are drawn
  * wider than the file says, less than nothing where they are drawn thinner. The browser makes a row as tall as its text
- * and the lines it draws, Word as its text and the lines of the file: seven points between two zooms in a table of 23 rows.
+ * and the lines it draws, Word as its text and the lines of the file: seven points between two screens in a table of 23 rows.
  */
 function lessBelow(table: PmNode, rowIndex: number, cell: PmNode): string | null {
     const above = rulesAboveRows(table);

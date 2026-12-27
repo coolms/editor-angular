@@ -21,6 +21,13 @@ predate this file would be a worse record than not having them.
 - **A line break inside a paragraph counts when pages are laid out**: the paragraph was counted one line short for each.
 - **The leader of a tab is drawn**: the dots, dashes or line up to its stop, as before the page number of a table of
   contents. The room of the tab was there and had no height in a document laid out in pages.
+- **The zoom only draws the page**: a document is laid out once, at 100%, and its zoom draws the finished page larger or
+  smaller. The browser set the lines anew at every zoom, and a table could stand a few points elsewhere at one than at
+  another. It is laid out again when its fonts arrive, when it changes, for other paper and on a screen of another ratio.
+  What stands at the top of the pane stays there when the zoom changes.
+- **The page number is that of the page that is seen**: it follows the scroll, where it named the page of the caret. The
+  buttons beside it bring a page to the top.
+- **A file that opens is never seen with its pages too low**, not for one frame either.
 - **A row keeps that its height is exact or decided by its content, and that it is not broken across pages** (`data-row-rule`,
   `data-cant-split`): a save dropped all three. A height given to a row sized to its content is heeded.
 - **A space at the end of a line of a page hangs over its edge**, as in Word. It had to fit as well, so a word that just

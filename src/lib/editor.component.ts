@@ -59,6 +59,7 @@ import {
 import { floatTableAt, floatsOfPages, flowBlocksFromDoc, fontFamiliesIn, pageOpensAt, rowPositionOf, tablesBeside, type BlockBox, type TabSource } from './pagination/flow-blocks';
 import { alignPages } from './pagination/align-pages';
 import { atFullSize } from './pagination/measure-at-full-size';
+import { pageInView, type PagesSeen } from './pagination/page-in-view';
 import {
     createPagination, lineBoxesFrom, lineBoxKey, paginationKey, type PageGap,
 } from './pagination/pagination-extension';
@@ -586,18 +587,21 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
              * .cms-editor__sheets below. Two literals would drift and the paper
              * would part company with its own text. */
             --cms-desk-pad-y: 32px;
-            padding: var(--cms-desk-pad-y) 24px;
+            --cms-desk-pad-x: 24px;
+            padding: var(--cms-desk-pad-y) var(--cms-desk-pad-x);
         }
         .cms-editor--paged .cms-editor__mount .ProseMirror {
             width: var(--cms-page-width);
             min-height: var(--cms-page-height);
-            /* Shrink to fit the pane, never magnify (see fitSheet()). zoom
-             * rather than a scale transform: zoom scales the LAYOUT, so the
-             * workspace keeps the right scroll height and the caret keeps
-             * landing where it is drawn — a transform leaves the untransformed
-             * box behind and both of those go wrong.
+            /* The page is laid out at 100% and its zoom draws the finished
+             * page larger or smaller. The zoom of CSS lays it out anew: lines
+             * snap to other pixels, and a table came out taller at one zoom
+             * than at another. A transform leaves the box of 100% behind, so
+             * the margins below take off, or add, what the drawn page has less
+             * or more of: the desk scrolls exactly as far as the pages go.
              * NO BACKTICKS IN HERE: this is a JS template literal. */
-            zoom: var(--cms-page-zoom, 1);
+            transform: scale(var(--cms-page-zoom, 1));
+            transform-origin: 0 0;
             /* The DOCUMENT's own margins, written to the host by the geometry
              * effect and defaulting to Word's 20mm there. This is the reason
              * the sheet is measured in millimetres rather than pixels: the
@@ -605,7 +609,11 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
              * a fixed frame made that true for one margin setting only. */
             padding: var(--cms-page-margin-top) var(--cms-page-margin-right)
                      var(--cms-page-margin-bottom) var(--cms-page-margin-left);
-            margin: 0 auto;
+            /* In the middle of the desk as it is drawn; the sheets below stand on the same corner. */
+            margin: 0
+                    calc(var(--cms-page-width) * (var(--cms-page-zoom, 1) - 1))
+                    calc(var(--cms-paper-height, var(--cms-page-height)) * (var(--cms-page-zoom, 1) - 1))
+                    max(0px, (100% - var(--cms-page-width) * var(--cms-page-zoom, 1)) / 2);
             box-sizing: border-box;
             /* TRANSPARENT. This column used to BE the sheet, which
              * is why three pages of content drew one endless page with grey
@@ -756,7 +764,7 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
         }
 
         /* The paper. Absolutely positioned inside the scrolling mount so it
-         * scrolls with the text, and zoomed identically so both layers share
+         * scrolls with the text, and scaled identically so both layers share
          * one coordinate system — repaginate() measures in the text's space
          * and positions in this one. */
         .cms-editor--paged .cms-editor__sheets {
@@ -767,17 +775,14 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
              * the sheets sitting a padding's worth ABOVE their own text. The
              * white page then touched the toolbar, which is what "the top
              * indent is missing" looked like, and every line sat that far too
-             * low inside its page.
-             *
-             * Divided by the zoom because this element CARRIES the zoom: an
-             * offset written here is scaled with everything else, so a plain
-             * 32px would land at 32 x zoom and only line up at 100%. */
-            top: calc(var(--cms-desk-pad-y, 0px) / var(--cms-page-zoom, 1));
-            left: 0;
-            right: 0;
+             * low inside its page. */
+            top: var(--cms-desk-pad-y, 0px);
+            left: max(var(--cms-desk-pad-x, 0px), (100% - var(--cms-page-width) * var(--cms-page-zoom, 1)) / 2);
+            width: var(--cms-page-width);
             z-index: 0;
             pointer-events: none;
-            zoom: var(--cms-page-zoom, 1);
+            transform: scale(var(--cms-page-zoom, 1));
+            transform-origin: 0 0;
         }
         /* A table in the flow starts below the floating tables before it, or beside one that leaves it room: as Word
          * does, where the layout engine counts it. Beside one it is still held below those on its other side, else it
@@ -803,9 +808,8 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
         }
         .cms-editor--paged .cms-editor__sheet {
             position: absolute;
-            left: 50%;
-            margin-left: calc(var(--cms-page-width) / -2);
-            width: var(--cms-page-width);
+            left: 0;
+            width: 100%;
             /* PAPER, not a themed surface. This was --cms-surface, which was
              * white when there was one theme and navy the moment dark mode
              * shipped: the page vanished into the workspace and the document
@@ -1693,8 +1697,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
 
     /** Sheet height plus the workspace gap -- the distance from page to page. */
     private pagePitchPx = 0;
-    /** The TOP margin the gaps are aligned against -- where page N's text starts. */
-    private pageMarginTopPx = 0;
+    private pageHeightPx = 0;
     private readonly injector     = inject(Injector);
     private readonly translate    = inject(EDITOR_TRANSLATE, { optional: true });
 
@@ -1947,11 +1950,26 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                 style.removeProperty('--cms-page-width');
                 style.removeProperty('--cms-page-height');
                 style.removeProperty('--cms-page-zoom');
+                style.removeProperty('--cms-paper-height');
                 for (const property of Object.values(PAGE_MARGIN_PROPERTIES)) {
                     style.removeProperty(property);
                 }
             }
-            this.fitSheet();
+            // Laid out again for other paper and for other tab stops of the file, never for a zoom.
+            this.paragraphStyles();
+            this.defaultTabStop();
+            untracked(() => this.layOut());
+        });
+
+        // A listener of its own: one in the template would check the whole editor at every step of a scroll.
+        effect((onCleanup) => {
+            const scroller = this.scroller()?.nativeElement;
+            if (undefined === scroller) return;
+            const follow = (): void => this.followScroll();
+            scroller.addEventListener('scroll', follow, { passive: true });
+            // A desk that is new, as after the source, stands at its beginning, whatever page the old one stood at.
+            untracked(() => { this.turnedTo = null; this.followScroll(); });
+            onCleanup(() => scroller.removeEventListener('scroll', follow));
         });
     }
 
@@ -1965,9 +1983,9 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         // subscription that survives source mode: the mount element is inside
         // an @if and is replaced every time it toggles, so an observer bound to
         // it would end up watching a detached node.
-        // WIDTH only: the fit and the layout depend on nothing else, and a host that grows with its content changes
-        // height whenever a layout or a float correction redraws -- answering that with another fit and another
-        // layout is the loop the autozoom once ran.
+        // WIDTH only: the fit depends on nothing else, and a host that grows with its content changes height whenever a
+        // layout or a float correction redraws -- answering that with another fit and another layout is the loop the
+        // autozoom once ran.
         this.fitObserver = new ResizeObserver(() => {
             const width = this.host.nativeElement.clientWidth;
             if (width === this.width()) return;
@@ -1976,7 +1994,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         });
         this.fitObserver.observe(this.host.nativeElement);
         this.width.set(this.host.nativeElement.clientWidth);
-        this.fitSheet();
+        this.layOut();
     }
 
     ngOnDestroy(): void {
@@ -2015,14 +2033,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
     /** Watches the workspace so the sheet re-fits when the pane resizes. */
     private fitObserver?: ResizeObserver;
 
-    /**
-     * The frame a repagination is already booked for; 0 when none is.
-     *
-     * `fitSheet()` deliberately does NOT go through the scheduler: a resize
-     * observer fires at most once a frame already, and its call runs in the same
- * frame as the zoom it just wrote -- which is the timing that was fixed
-     * against and is not worth disturbing for a burst that cannot happen there.
-     */
+    /** The frame a repagination is already booked for; 0 when none is. */
     private paginateFrame = 0;
 
     /**
@@ -2043,7 +2054,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
     /**
      * The zoom the author chose, or null to follow the fit.
      *
-     *  `fitSheet()` runs on every resize AND every repaginate, so without a
+     *  `fitSheet()` runs on every resize, so without a
      * separate override a chosen zoom would be recomputed away by the next
      * keystroke. Null means "no preference expressed", which is a different
      * state from "chose 100%" -- the latter must survive a resize that the
@@ -2105,7 +2116,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
     }
 
     protected zoomNow(): number {
-        return this.zoomOverride() ?? this.fittedZoom();
+        return Math.round((this.zoomOverride() ?? this.fittedZoom()) * 1000) / 1000;
     }
 
     /** The sheet as two fingers meet it; none while it is not laid out, or where the editor has no paper. */
@@ -2149,10 +2160,25 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         this.fitSheet();
     }
 
+    /** The page drawn at its zoom, and laid out: for a file that opens and for other paper. */
+    private layOut(): void {
+        this.fitSheet();
+        this.repaginate();
+    }
+
+    /**
+     * Draws the page at the zoom chosen, or fitted to the pane. NOTHING IS LAID OUT for it: the zoom is a scale put on
+     * the finished page, so a page is the same at every one. What stood at the top of the pane stands there after it.
+     */
     private fitSheet(): void {
         const host = this.host.nativeElement;
-        // The lines of a table are drawn in whole pixels of the screen: the browser's own zoom counts with the page's.
-        host.style.setProperty('--cms-screen-ratio', String(window.devicePixelRatio || 1));
+        // The lines of a table are laid out in whole pixels of the screen: another screen, or the browser's own zoom, is
+        // another ratio and another layout. The page's zoom is not in it.
+        const ratio = String(window.devicePixelRatio || 1);
+        if (host.style.getPropertyValue('--cms-screen-ratio') !== ratio) {
+            host.style.setProperty('--cms-screen-ratio', ratio);
+            if (this.canvasReady()) this.schedulePaginate();
+        }
         const geometry = this.pageGeometry();
         const mount = this.editorMountRef?.nativeElement;
         if (!geometry || !mount) return;
@@ -2181,13 +2207,16 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
 
         // A zoom the author set WINS over the fit. Recomputing the fit on every
         // resize is right when nobody has expressed a preference and wrong the
-        // moment somebody has -- it would snap their choice away on the next
-        // keystroke that triggers a repaginate.
-        const zoom = this.zoomOverride() ?? fitted;
-
+        // moment somebody has -- it would snap their choice away.
         this.fittedZoom.set(fitted);
-        host.style.setProperty('--cms-page-zoom', String(Math.round(zoom * 1000) / 1000));
-        this.repaginate();
+        const zoom = this.zoomNow();
+        const before = Number.parseFloat(host.style.getPropertyValue('--cms-page-zoom')) || zoom;
+        const above = scroller.scrollTop - Number.parseFloat(desk.paddingTop);
+        host.style.setProperty('--cms-page-zoom', String(zoom));
+        if (zoom === before) return;
+        if (above > 0) scroller.scrollTop += above * (zoom / before - 1);
+        this.turnedTo = null;
+        this.followScroll();
     }
 
     /**
@@ -2307,18 +2336,12 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         style.setProperty('--cms-doc-size', sizePx + 'px');
         style.setProperty('--cms-doc-line', lineHeightPx + 'px');
 
-        // The zoom the surface is CURRENTLY painted at. Read from the element
-        // rather than from the signal so it reflects what the browser actually
-        // applied -- the two differ for one frame after a zoom change, and that
-        // frame is exactly when this runs.
-        const zoom = Number.parseFloat(getComputedStyle(surface).zoom) || 1;
-
         // Kept, not inlined into paginateFlow: a gap that opens a page inside a
         // table is a spacer ROW, and it has to span the table's grid.
         // The page the floating tables are drawn on and laid out on: the same numbers for both.
         const floatPage = { widthPx, marginLeftPx: marginPx.left, marginRightPx: marginPx.right };
         const numbers = new Map(noteMarksOf(editor.state).map(mark => [mark.pos, mark.number]));
-        const items = atFullSize(surface, zoom, () => flowBlocksFromDoc(editor.state.doc, {
+        const items = atFullSize(surface, () => flowBlocksFromDoc(editor.state.doc, {
                 noteNumberAt: pos => numbers.get(pos),
                 contentWidthPx: widthPx - marginPx.left - marginPx.right,
                 floatPage,
@@ -2328,13 +2351,11 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                 // The browser has already laid these out; asking it is both
                 // exact and cheaper than modelling what it did.
                 //
-                // Read at full size (atFullSize, above): the visual box
-                // getBoundingClientRect() reports is then the real one, and agrees
-                // with `pagePx`, which comes from an unzoomed probe.
+                // Read at full size (atFullSize, above): the box getBoundingClientRect()
+                // reports is then the one of the layout, and agrees with `pagePx`,
+                // which comes from a probe outside the page.
                 measureHeightAt: (pos: number): number | null => drawnHeightPx(editor.view, pos),
-                // Computed lengths are read before any zoom applies (measured at
-                // zoom 0.982: a paragraph's margin-bottom read 10.9969px, .75em of
-                // the unzoomed 14.6625px body size), so they need nothing either.
+                // Computed lengths are those of the layout, which no zoom enters.
                 measureBoxAt: (pos: number): BlockBox | null => {
                     const node = editor.view.nodeDOM(pos);
                     if (!(node instanceof HTMLElement)) return null;
@@ -2509,13 +2530,10 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                 .setMeta(tableFloatPageKey, drawnFloatPage)
                 .setMeta('addToHistory', false),
         );
-        this.unpushFloats(editor, surface, zoom, drawnFloatPage);
+        this.unpushFloats(editor, surface, drawnFloatPage);
 
         this.pagePitchPx = pagePx + SHEET_GAP_PX;
-        this.pageMarginTopPx = marginPx.top;
-        requestAnimationFrame(() => {
-            if (!editor.isDestroyed) alignPages(editor.view, this.pagePitchPx, this.pageMarginTopPx);
-        });
+        this.pageHeightPx = pagePx;
 
         // Page one starts at the top of the document; the rest start where the
         // engine says they do. The counter and goToPage() read this, so both
@@ -2539,6 +2557,10 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         // below and the last sheet ran off the end of the canvas.
         const documentHeightPx = pagination.pages.length * (pagePx + SHEET_GAP_PX) - SHEET_GAP_PX;
         surface.style.minHeight = documentHeightPx + 'px';
+        style.setProperty('--cms-paper-height', documentHeightPx + 'px');
+
+        // In the same frame as the layout: a page is never seen where the next frame would not leave it.
+        alignPages(editor.view, this.pagePitchPx, marginPx.top);
 
         // The pages exist from here on, so the canvas is safe to reveal. Set
         // AFTER the sheets are built rather than at the top of this method:
@@ -2851,8 +2873,8 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
      * still pushed after it is left where it is and named in one debug line. A second correction would chase a layout
      * that moves under it. Only ever a push down: nothing here lifts a table.
      */
-    private unpushFloats(editor: Editor, surface: HTMLElement, zoom: number, drawn: FloatPage): void {
-        const pushes = (page: FloatPage): Record<number, number> => atFullSize(surface, zoom, () => {
+    private unpushFloats(editor: Editor, surface: HTMLElement, drawn: FloatPage): void {
+        const pushes = (page: FloatPage): Record<number, number> => atFullSize(surface, () => {
             const found: Record<number, number> = {};
             for (const [offset, down] of Object.entries(page.downPx ?? {})) {
                 const wrapper = editor.view.nodeDOM(Number(offset));
@@ -2923,32 +2945,46 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
      */
     readonly pageCount = computed<number>(() => this.pageStarts().length);
 
-    /** Which sheet the caret sits on -- breaks before it, plus one. */
-    readonly currentPage = computed<number>(() => {
-        this.stateTick();
-        const editor = this.tiptap;
-        if (!editor) return 1;
+    /** The page a person looks at, as it was last scrolled to (`pageInView`). */
+    private readonly pageSeen = signal(1);
 
-        const caret = editor.state.selection.from;
-        const starts = this.pageStarts();
+    /** The page the number names: it follows the scroll, wherever the caret is. */
+    readonly currentPage = computed<number>(() => Math.min(this.pageSeen(), this.pageCount()));
 
-        // The last page whose start is at or before the caret.
-        let page = 1;
-        for (let index = 1; index < starts.length; index++) {
-            if (starts[index] <= caret) page = index + 1;
-        }
-        return page;
-    });
+    /** Where the desk stands since a page was turned to; null once a person scrolled on. */
+    private turnedTo: number | null = null;
+
+    /** Where the pages lie on the desk as it is drawn now; null while there are none. */
+    private pagesSeen(): PagesSeen | null {
+        const scroller = this.scroller()?.nativeElement;
+        const mount = this.editorMountRef?.nativeElement;
+        if (!scroller || !mount || this.pagePitchPx <= 0) return null;
+        const zoom = this.zoomNow();
+        return {
+            count: this.pageCount(),
+            firstPx: Number.parseFloat(getComputedStyle(mount).paddingTop),
+            pagePx: this.pageHeightPx * zoom,
+            pitchPx: this.pagePitchPx * zoom,
+            scrolledPx: scroller.scrollTop,
+            roomPx: scroller.clientHeight,
+            allPx: scroller.scrollHeight,
+        };
+    }
+
+    private followScroll(): void {
+        const seen = this.pagesSeen();
+        if (seen === null) return;
+        // The step a page was turned with, and a last page that cannot come to the top, leave the number where it is.
+        if (this.turnedTo !== null && Math.abs(seen.scrolledPx - this.turnedTo) < 1) return;
+        this.turnedTo = null;
+        this.pageSeen.set(pageInView(seen));
+    }
 
     /**
-     * Put the caret at the top of sheet `n` and scroll it into view.
-     *
-     * Moves the CARET rather than just scrolling, so the author can start
-     * typing on the page they navigated to -- and so the counter agrees with
-     * where they are. `focus(position)` is what resolves the position safely:
-     * the offset after a break is a block boundary, not a text position, and
-     * setting a text selection there directly throws when the next node is
-     * another break.
+     * Turn to page `n`: its sheet comes to the top of the desk and the caret to its beginning, so the author can start
+     * typing on the page they navigated to. `focus(position)` is what resolves the position safely: the offset after a
+     * break is a block boundary, not a text position, and setting a text selection there directly throws when the next
+     * node is another break.
      */
     goToPage(n: number): void {
         const editor = this.tiptap;
@@ -2957,14 +2993,22 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         // Straight from the engine, so a page reached by REFLOW is navigable
         // exactly like one the author broke to.
         const starts = this.pageStarts();
-        const target = starts[Math.min(Math.max(n, 1), starts.length) - 1];
+        const page = Math.min(Math.max(n, 1), starts.length);
+        const target = starts[page - 1];
+        const seen = this.pagesSeen();
 
         // Page 1 starts at position 0 -- and Tiptap's focus() treats a FALSY
         // position as "no position given", i.e. keep the current selection. So
         // focus(0) is a silent no-op and the one page you can never navigate
         // back to is the first. 'start' says the same thing in a form the API
         // does not throw away.
-        editor.chain().focus(0 === target ? 'start' : target).scrollIntoView().run();
+        editor.chain().focus(0 === target ? 'start' : target, { scrollIntoView: seen === null }).run();
+        const scroller = this.scroller()?.nativeElement;
+        if (seen === null || !scroller) return;
+        // A strip of the desk stays above the sheet, so that it is seen to begin there.
+        scroller.scrollTop = page === 1 ? 0 : seen.firstPx + (page - 1) * seen.pitchPx - (seen.pitchPx - seen.pagePx) / 2;
+        this.turnedTo = scroller.scrollTop;
+        this.pageSeen.set(page);
     }
 
     /**
@@ -3416,7 +3460,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
 
         // Re-fit: source mode replaces the mount element, so the ViewChild the
         // fit reads is a different node than the one it last measured.
-        this.fitSheet();
+        this.layOut();
 
         // Detach prior chip-click listener (re-mount path) so we don't stack
         // duplicate handlers across content reloads.
