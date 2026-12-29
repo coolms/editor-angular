@@ -1,5 +1,6 @@
 import Image from '@tiptap/extension-image';
 import { documentImageView } from './document-image-view';
+import { ownDrawingsPlugin, placeAttributes } from './picture-place';
 
 /**
  * A plain `<img>` with the size a document states.
@@ -37,6 +38,7 @@ export const DocumentImageNode = Image.extend({
     addAttributes() {
         return {
             ...this.parent?.(),
+            ...placeAttributes(),
             // The server's word that this person may not see the picture, or that it is gone where it was kept: the
             // text goes on holding it, with a frame in its place.
             outOfReach: {
@@ -75,6 +77,10 @@ export const DocumentImageNode = Image.extend({
 
     addNodeView() {
         return documentImageView;
+    },
+
+    addProseMirrorPlugins() {
+        return [...(this.parent?.() ?? []), ownDrawingsPlugin()];
     },
 }).configure({
     // A `data:` URI is the whole point here: an image with no address of its
