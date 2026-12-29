@@ -27,6 +27,9 @@ predate this file would be a worse record than not having them.
 - **One toolbar row at every width**: what does not fit opens from "..." over the page, and nothing moves for it. A document's
   tools stand as in Word: Undo and Redo, which are new, the style, the font, the text, then lists and the rest; a message or a
   comment keeps its profile's order. The tools of a table and of a picture are rows of the same kind.
+- **A picture in the text takes its room when pages are laid out**: a page went on past the end of its paper by as much as the
+  pictures of its text are high, and the page after it began too late. A picture stands on the line of the letters beside
+  it, as in Word, and its line keeps the room under them. Needs the `@coolms/document-engine` that takes a picture in a line.
 - **The bottom bar is the spreadsheet editor's**: the pages at its start, the view and the zoom at its end.
 - Needs the `@coolms/core-angular` that has `cms-toolbar-row` and `cms-editor-statusbar`.
 - **A line break that goes on below the floating tables does so, and stays in the file** (`w:br` with `w:clear`, a break

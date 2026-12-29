@@ -129,6 +129,9 @@ export const lineBoxKey = new PluginKey<LineBox[]>('coolmsLineBoxes');
  * -- a rule that zeroed runs the engine never measured would leave them
  * drawing an inherited number and call it a fix.
  *
+ *  A line that a picture makes taller counts with its letters alone (`textLinePx`): the picture makes that line taller by
+ * itself, and its height for the whole paragraph would part every other line of it as far.
+ *
  *  And CSS has ONE line-height per block. A paragraph whose LINES use
  * different face sets is drawn on its TALLEST, which is the only choice
  * that cannot make text overlap.
@@ -165,7 +168,7 @@ export function lineBoxesFrom(
         for (const placed of page.lines) {
             const seen = tallest.get(placed.paragraphIndex) ?? 0;
             // The room above a line moved below two floats is drawn by itself (line-drops), not as line height.
-            const heightPx = placed.heightPx - (placed.dropPx ?? 0);
+            const heightPx = placed.textLinePx ?? placed.heightPx - (placed.dropPx ?? 0);
             if (heightPx > seen) {
                 tallest.set(placed.paragraphIndex, heightPx);
             }
@@ -218,8 +221,9 @@ export function lineBoxesFrom(
                 const tallestInCell = new Map<number, number>();
                 for (const line of placed.lines) {
                     const seen = tallestInCell.get(line.paragraphIndex) ?? 0;
-                    if (line.heightPx > seen) {
-                        tallestInCell.set(line.paragraphIndex, line.heightPx);
+                    const heightPx = line.textLinePx ?? line.heightPx;
+                    if (heightPx > seen) {
+                        tallestInCell.set(line.paragraphIndex, heightPx);
                     }
                 }
 

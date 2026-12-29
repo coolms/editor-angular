@@ -30,6 +30,7 @@ describe('flowBlocksFromDoc', () => {
             pageField: { group: 'inline', inline: true, atom: true, attrs: { shown: { default: '' } } },
             footnoteReference: { group: 'inline', inline: true, atom: true },
             hardBreak: { group: 'inline', inline: true, attrs: { clear: { default: null } } },
+            image: { group: 'inline', inline: true, attrs: { width: { default: null }, height: { default: null } } },
             // Enough of a table to exercise the row-height seam. Named exactly
             // as the editor's nodes are, because the mapper dispatches on those
             // names and a spec that renamed them would prove nothing.
@@ -737,6 +738,21 @@ describe('flowBlocksFromDoc', () => {
         expect(spans.map((span) => [span.text, span.at, span.clear])).toEqual([
             ['\n', 1, 'all'], ['ab', 2, undefined], ['\n', 4, undefined], ['c', 5, undefined], ['\n', 6, undefined],
         ]);
+    });
+
+    it('gives a picture the room it is drawn in, at a position of its own', () => {
+        const picture = (attrs: Record<string, number> = {}): ProseMirrorNode => schema.node('image', attrs);
+        const read = (drawn: FlowOptions['measurePictureAt'], ...inner: ProseMirrorNode[]): unknown[] =>
+            blockAt(flowBlocksFromDoc(schema.node('doc', null, [schema.node('paragraph', null, inner)]), { ...options([BODY]), measurePictureAt: drawn }), 0)
+                .spans.map((span) => [span.text, span.at, span.image]);
+        const PICTURE = String.fromCharCode(0xfffc);
+
+        expect(read((pos) => ({ widthPx: 100 + pos, heightPx: 50 }), schema.text('ab'), picture({ width: 30, height: 60 }), schema.text('c'))).toEqual([
+            ['ab', 1, undefined], [PICTURE, 3, { widthPx: 103, heightPx: 50 }], ['c', 4, undefined],
+        ]);
+        // Not drawn yet: the size it states, in points; none stated, and it is only passed over.
+        expect(read(() => null, picture({ width: 30, height: 60 }))).toEqual([[PICTURE, 1, { widthPx: 40, heightPx: 80 }]]);
+        expect(read(undefined, picture(), schema.text('c'))).toEqual([['c', 2, undefined]]);
     });
 
     it('keeps the ProseMirror positions the engine reports breaks in', () => {
