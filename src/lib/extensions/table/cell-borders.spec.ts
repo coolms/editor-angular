@@ -165,7 +165,7 @@ describe("a table cell's own borders and shading", () => {
                 expect(rows()[1].cells[0].dataset['shading']).toBeUndefined();
             });
 
-            it('takes the cells of the column beside it, and states no width', () => {
+            it('takes the cells of the column beside it, and states no width where not every column does', () => {
                 for (const [command, place] of [['addColumnAfter', 1], ['addColumnBefore', 0]] as const) {
                     open(STYLED.replace('<td class="text-end"', '<td colwidth="120" class="text-end"'));
                     caretIn('last').commands[command]();
@@ -178,6 +178,37 @@ describe("a table cell's own borders and shading", () => {
                     editor.destroy();
                 }
                 open(STYLED);
+            });
+
+            it('gives a column more its share of the table, which stays as wide as it was', () => {
+                const widths = (): string[] => rows().map(row => Array.from(row.cells).map(cell => cell.getAttribute('colwidth') ?? '').join('|'));
+                const THREE = '<tr><td colwidth="201"><p>a</p></td><td colwidth="200"><p>b</p></td><td colwidth="200"><p>c</p></td></tr>'
+                    + '<tr><td colspan="2" colwidth="201,200"><p>over</p></td><td colwidth="200"><p>d</p></td></tr>';
+                for (const [command, of, text] of [
+                    ['addColumnBefore', 'a', ['|a|b|c', '|over w2|d']], ['addColumnAfter', 'a', ['a||b|c', 'over w3|d']],
+                    ['addColumnBefore', 'c', ['a|b||c', 'over w2||d']], ['addColumnAfter', 'c', ['a|b|c|', 'over w2|d|']],
+                ] as const) {
+                    open(THREE);
+                    caretIn(of).commands[command]();
+                    expect(drawn(), `${command} at ${of}`).toEqual(text);
+                    for (const row of widths()) {
+                        const own = row.split(/[|,]/).map(Number);
+                        expect(own, `${command} at ${of}`).toHaveLength(4);
+                        expect(own.reduce((sum, width) => sum + width, 0), `${command} at ${of}: as wide as before`).toBe(601);
+                        expect(Math.max(...own) - Math.min(...own), 'four alike').toBeLessThanOrEqual(2);
+                    }
+                    editor.destroy();
+                }
+                // As wide as the one it is made from; the others keep their measure to each other.
+                open('<tr><td colwidth="400"><p>wide</p></td><td colwidth="100"><p>narrow</p></td></tr>');
+                caretIn('narrow').commands.addColumnAfter();
+                expect(widths()).toEqual(['333|84|83']);
+                caretIn('narrow').commands.deleteColumn();
+                expect(widths(), 'one less leaves the others alone').toEqual(['333|83']);
+                editor.destroy();
+                open('<tr><td><p>a</p></td><td><p>b</p></td></tr>');
+                caretIn('a').commands.addColumnAfter();
+                expect(widths(), 'none states one').toEqual(['||']);
             });
 
             it('has the merged cells of the row or column it is made from, and makes those that go on past it larger', () => {

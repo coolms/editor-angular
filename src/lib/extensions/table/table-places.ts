@@ -184,7 +184,7 @@ export function cellsOf(doc: PmNode, pos: number, what: 'row' | 'column', from: 
 export const allCellsOf = (doc: PmNode, pos: number): CellSelection => cellsOf(doc, pos, 'row', 0, TableMap.get(doc.nodeAt(pos)!).height - 1);
 
 /** The widths its cells state for the columns, in whole pixels; null where none does. */
-function statedWidths(table: PmNode, map: TableMap): (number | null)[] {
+export function statedWidths(table: PmNode, map: TableMap): (number | null)[] {
     const widths: (number | null)[] = Array.from({ length: map.width }, () => null);
     for (const offset of new Set(map.map)) {
         const stated = table.nodeAt(offset)?.attrs['colwidth'] as readonly number[] | null | undefined;
@@ -220,6 +220,13 @@ export function moveColumnLine(tr: Transaction, pos: number, column: number, by:
     else if (typeof table.attrs['widthTwips'] === 'number' && table.attrs['widthTwips'] > 0) {
         tr.setNodeMarkup(pos, undefined, { ...table.attrs, widthTwips: table.attrs['widthTwips'] + step * 15 });
     }
+    return stateWidths(tr, pos, widths);
+}
+
+/** States these widths of the columns on every cell of the table at `pos`; a cell none of whose columns has one is left as it is. */
+export function stateWidths(tr: Transaction, pos: number, widths: readonly (number | null)[]): Transaction {
+    const table = tr.doc.nodeAt(pos)!;
+    const map = TableMap.get(table);
     for (const offset of new Set(map.map)) {
         const cell = table.nodeAt(offset)!;
         const box = map.findCell(offset);
@@ -228,6 +235,26 @@ export function moveColumnLine(tr: Transaction, pos: number, column: number, by:
         tr.setNodeMarkup(pos + 1 + offset, undefined, { ...cell.attrs, colwidth: own });
     }
     return tr;
+}
+
+/**
+ * The widths after a column more: it is as wide as the one it is made from, and then all of them are made smaller in the same
+ * measure, so that the table stays as wide as it was. In whole pixels, together exactly what they were. Null where a column
+ * states none: the widths are then the browser's and the writer's to share out, as before.
+ */
+export function widthsWithOneMore(widths: readonly (number | null)[], from: number, at: number): number[] | null {
+    const stated = widths.filter((width) => width !== null);
+    if (stated.length < widths.length) return null;
+    const total = stated.reduce((sum, width) => sum + width, 0);
+    const measure = total / (total + stated[from]);
+    let exact = 0;
+    let given = 0;
+    return [...stated.slice(0, at), stated[from], ...stated.slice(at)].map((width) => {
+        exact += width * measure;
+        const own = Math.round(exact) - given;
+        given += own;
+        return own;
+    });
 }
 
 /** The attributes of a row that is given a height in points, or none. One sized to its content alone would ignore it; an exact one stays exact. */
