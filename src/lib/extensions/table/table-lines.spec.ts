@@ -3,6 +3,7 @@ import { provideHttpClient } from '@angular/common/http';
 import { provideHttpClientTesting } from '@angular/common/http/testing';
 import type { Editor } from '@tiptap/core';
 import { CoolmsEditorComponent } from '../../editor.component';
+import { type PageGeometry } from '../../editor.component';
 import { EDITOR_MANIFEST_PROVIDER, type EditorToolbarNodeManifest } from '../../editor.types';
 import { provideCoolmsEditor } from '../../providers/provide-coolms-editor';
 import { drawnHeightPx } from './table-float';
@@ -40,7 +41,7 @@ describe("a table from a file: its cells' lines, margins and spacing", () => {
 
     describe('in the editor', () => {
         const TABLE: EditorToolbarNodeManifest = {
-            id: 'block:table', group: 'block', priority: 60, icon: 'table', label: 'Table', actionType: 'tiptap.insertTable',
+            id: 'block:table', group: 'block', priority: 60, icon: 'table', label: 'Table', actionType: 'table.insert',
             actionParams: {}, extensions: ['table', 'tableRow', 'tableHeader', 'tableCell'], stateKeys: [],
         };
         const DOC = '<table><tbody><tr>'
@@ -410,6 +411,87 @@ describe("a table from a file: its cells' lines, margins and spacing", () => {
             expect(ids(rows, 'tr'), 'which looks like the one it is made from').toEqual([A, A]);
             await mountWith(inside);
             expect(ids((fixture.componentInstance as unknown as { tiptap: Editor }).tiptap, 'tr|th|td'), 'on a page').toEqual([null, null, null]);
+        });
+
+        /** The button, then the last cell of a grid of this size, as a person puts a table in; `at` puts the caret somewhere first. */
+        async function putIn(rows: number, columns: number, ofAFile: boolean, doc = '<p>Before</p>', page: PageGeometry | null = null, at: (editor: Editor) => void = () => undefined): Promise<Editor> {
+            await mountWith(doc, ofAFile);
+            fixture.componentRef.setInput('pageGeometry', page);
+            await settle();
+            at((fixture.componentInstance as unknown as { tiptap: Editor }).tiptap);
+            const root = fixture.nativeElement as HTMLElement;
+            const button = [...root.querySelectorAll<HTMLButtonElement>('button')].find((b) => (b.getAttribute('aria-label') ?? b.title) === 'Table');
+            expect(button, 'the button').toBeDefined();
+            button!.click();
+            await settle();
+            const cell = document.querySelector<HTMLElement>(`.gp-row:nth-child(${rows}) .gp-cell:nth-child(${columns})`);
+            expect(cell, 'the grid').not.toBeNull();
+            for (const type of ['mouseenter', 'mousedown', 'mouseup', 'click']) cell!.dispatchEvent(new MouseEvent(type, { bubbles: type !== 'mouseenter', button: 0 }));
+            await settle();
+            return (fixture.componentInstance as unknown as { tiptap: Editor }).tiptap;
+        }
+
+        it('draws a new table of a Word file with the lines it is saved with, and without a head row', async () => {
+            const editor = await putIn(2, 3, true);
+            expect(cells(), 'cells, none of them a head').toHaveLength(6);
+            expect(fixture.nativeElement.querySelector('th')).toBeNull();
+            for (const cell of cells()) {
+                const look = getComputedStyle(cell);
+                expect([look.borderTopStyle, look.borderLeftStyle, look.borderTopColor, look.paddingTop, look.paddingLeft]).toEqual(['solid', 'solid', 'rgb(0, 0, 0)', '0px', expect.stringMatching(/^[67](\.\d+)?px$/)]);
+            }
+            const saved = editor.getHTML();
+            for (const fact of ['data-border-eighths="4"', 'data-border-color=""', 'data-cell-margin-twips="0"', 'data-cell-margin-horizontal-twips="108"']) expect(saved).toContain(fact);
+            editor.commands.undo();
+            expect(editor.getHTML(), 'one step back takes it all away').toBe('<p>Before</p>');
+        });
+
+        /** The widths the cells of each table state, a list for each row. */
+        const widthsOf = (editor: Editor): number[][][] => {
+            const tables: number[][][] = [];
+            editor.state.doc.descendants((node) => {
+                if (node.type.name === 'table') tables.push(node.children.map((row) => row.children.flatMap((cell) => (cell.attrs['colwidth'] as number[] | null) ?? [0])));
+            });
+            return tables;
+        };
+        const sum = (row: readonly number[]): number => row.reduce((all, one) => all + one, 0);
+
+        it('makes a new table as wide as the text of its paper, whichever paper that is', async () => {
+            for (const [width, height, side, text] of [['210mm', '297mm', '25.4mm', 601], ['297mm', '210mm', '25.4mm', 930], ['148mm', '210mm', '25.4mm', 367], ['210mm', '297mm', '50.8mm', 409]] as const) {
+                const [table] = widthsOf(await putIn(2, 4, true, '<p>Before</p>', { width, height, margins: { top: '25.4mm', right: side, bottom: '25.4mm', left: side } }));
+                expect(table, `${width}, margins ${side}`).toHaveLength(2);
+                for (const row of table) {
+                    expect(sum(row), `${width}, margins ${side}`).toBe(text);
+                    expect(Math.max(...row) - Math.min(...row), 'its columns are alike').toBeLessThanOrEqual(1);
+                }
+            }
+        });
+
+        it('puts a table into a cell as wide as the cell inside its margins, and leaves the one around it alone', async () => {
+            const outer = '<table data-border-eighths="8" data-border-color="FF0000" data-cell-margin-horizontal-twips="150"><tbody><tr>'
+                + '<td colwidth="300"><p>left</p></td><td colwidth="200"><p>right</p></td></tr></tbody></table>';
+            const page = { width: '210mm', height: '297mm' };
+            const inCell = (editor: Editor): void => { editor.commands.setTextSelection(editor.state.doc.resolve(4).pos); };
+            const [around, inner] = widthsOf(await putIn(1, 3, true, outer, page, inCell));
+            expect(around).toEqual([[300, 200]]);
+            expect(sum(inner[0]), '300 without ten pixels on either side').toBe(280);
+            expect(cells()[0].closest('table')?.outerHTML).toContain('data-border-color="FF0000"');
+
+            // Several cells selected: it stands in the first of them, and the table around it still has its own lines.
+            const several = await putIn(1, 2, true, outer, page, (editor) => {
+                const at: number[] = [];
+                editor.state.doc.descendants((node, pos) => { if (node.type.name === 'tableCell') at.push(pos); });
+                editor.commands.setCellSelection({ anchorCell: at[0], headCell: at[1] });
+            });
+            const tables: Record<string, unknown>[] = [];
+            several.state.doc.descendants((node) => { if (node.type.name === 'table') tables.push(node.attrs); });
+            expect(tables.map((one) => [one['borderEighths'], one['borderColor']])).toEqual([[8, 'FF0000'], [4, '']]);
+            expect(widthsOf(several)[0]).toEqual([[300, 200]]);
+        });
+
+        it('gives a new table of a page its head row and the look of the page, as before', async () => {
+            const editor = await putIn(2, 3, false);
+            expect(fixture.nativeElement.querySelectorAll('th')).toHaveLength(3);
+            expect(editor.getHTML()).not.toMatch(/data-border|data-cell-margin|colwidth/);
         });
 
         it('never writes them back', async () => {

@@ -1,6 +1,7 @@
 import type { Attrs, Node as PmNode } from '@tiptap/pm/model';
 import type { EditorState, Transaction } from '@tiptap/pm/state';
 import { addColSpan, columnIsHeader, isInTable, rowIsHeader, selectedRect, tableNodeTypes } from '@tiptap/pm/tables';
+import { statedWidths, stateWidths, widthsWithOneMore } from './table-places';
 
 /**
  * A row or a column more, made from the one beside it, as in Word: its cells take the borders, the fill and the
@@ -66,7 +67,8 @@ export function insertRow(state: EditorState, dispatch: Dispatch, side: Side): b
 
 /**
  * A column left or right of the selection, with the cells of the column it is made from: one over two rows is one there
- * too. A cell that goes on past the new column is made wider instead. The new column states no width.
+ * too. A cell that goes on past the new column is made wider instead. Where every column states its
+ * width the new one does too, and the table stays as wide as it was: a save gave a column without one what was left, a strip.
  */
 export function insertColumn(state: EditorState, dispatch: Dispatch, side: Side): boolean {
     if (!isInTable(state)) return false;
@@ -90,7 +92,8 @@ export function insertColumn(state: EditorState, dispatch: Dispatch, side: Side)
         }
         row += cell.attrs['rowspan'] as number;
     }
-    dispatch(tr);
+    const widths = widthsWithOneMore(statedWidths(table, map), from, at);
+    dispatch(widths === null ? tr : stateWidths(tr, tableStart - 1, widths));
 
     return true;
 }
