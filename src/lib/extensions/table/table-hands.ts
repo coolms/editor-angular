@@ -12,8 +12,9 @@ const HANDLE = { size: 18, gap: 4, stray: 4 } as const;
 /** Near the upper and lower edge of the pane, while something is dragged, the pane scrolls. */
 const EDGE = { near: 32, stepPx: 10 } as const;
 
-const HANDLE_MOVES = 'Select the table. Drag to move it.';
-const HANDLE_SELECTS = 'Select the table';
+/** What the handle says and shows: the arrows that promise a move only where a drag moves the table. */
+const HANDLE_MOVES = { says: 'Click to select, drag to move', icon: 'bi bi-arrows-move' } as const;
+const HANDLE_SELECTS = { says: 'Select the table', icon: 'bi bi-table' } as const;
 
 /** What follows the pointer from a press to its release: `end` is told whether it was let go, or taken back with Escape. */
 interface Follow {
@@ -31,6 +32,7 @@ class TableHands {
     private readonly layer = document.createElement('div');
     private readonly guide = document.createElement('div');
     private readonly handle = document.createElement('button');
+    private readonly icon = document.createElement('i');
     /** Where the table of the handle begins; null while no handle is shown. */
     private shown: number | null = null;
     private stop: (() => void) | null = null;
@@ -49,7 +51,8 @@ class TableHands {
         this.handle.tabIndex = -1;
         this.handle.className = 'cms-table-hands__handle';
         this.handle.hidden = true;
-        this.handle.innerHTML = '<i class="bi bi-arrows-move" aria-hidden="true"></i>';
+        this.icon.setAttribute('aria-hidden', 'true');
+        this.handle.append(this.icon);
         // The press of a mouse would take the focus, and with it the selection, from the text.
         this.handle.addEventListener('mousedown', (event) => event.preventDefault());
         this.handle.addEventListener('pointerdown', (event) => this.pressHandle(event));
@@ -334,8 +337,9 @@ class TableHands {
         const beside = HANDLE.size + HANDLE.gap;
         this.handle.style.left = `${Math.max(0, box.left - from.left - beside)}px`;
         this.handle.style.top = `${Math.max(0, box.top - from.top - beside)}px`;
-        const moves = this.moves(table.pos), says = moves ? HANDLE_MOVES : HANDLE_SELECTS;
+        const moves = this.moves(table.pos), { says, icon } = moves ? HANDLE_MOVES : HANDLE_SELECTS;
         if (this.handle.title === says) return;
+        this.icon.className = icon;
         this.handle.title = says;
         this.handle.setAttribute('aria-label', says);
         this.handle.toggleAttribute('data-moves', moves);

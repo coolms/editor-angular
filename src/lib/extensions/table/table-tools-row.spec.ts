@@ -411,7 +411,11 @@ describe('a table in the hand', () => {
         expect(all()).toBe('One table(a2b2c2) Two table(a1b1c1) End');
         const floating = cell('b2');
         fire('move', floating.left + 30, middle(floating));
-        expect(handle().title, 'its own place is that of its file').toBe('Select the table');
+        const shown = (): string[] => [handle().title, handle().querySelector('i')!.className, getComputedStyle(handle()).cursor];
+        expect(shown(), 'its own place is that of its file, and nothing suggests a move').toEqual(['Select the table', 'bi bi-table', 'pointer']);
+        const inText = cell('b1');
+        fire('move', inText.left + 30, middle(inText));
+        expect(shown(), 'one in the text says both things').toEqual(['Click to select, drag to move', 'bi bi-arrows-move', 'move']);
     });
 
     it('deletes the table where every row, or every column, is touched by what is selected', async () => {

@@ -54,7 +54,8 @@ predate this file would be a worse record than not having them.
 - **A table is taken in the hand, as in Word**: left of a row and above a column the pointer is an arrow, a press selects the
   row or the column and a drag several; a handle at the corner selects the whole table. A drag of that handle moves a table of
   the text above or below other blocks, and a line shows where it will stand. Beside another table and at the end of the text it
-  gets an empty paragraph after it: a Word file draws two tables with nothing between them as one. The letters of all selected
+  gets an empty paragraph after it: a Word file draws two tables with nothing between them as one. The handle says and shows
+  both; that of a floating table, which stays where its file puts it, says only that it selects. The letters of all selected
   cells look alike; those of the last one had the colour of selected text.
 - **The line between two columns, and the one under a row, follow the hand** at every zoom: what one column gains the next one
   gives, and the other columns stay. The line went too far on a page drawn large and widened the table.
