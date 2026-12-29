@@ -3066,6 +3066,16 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         return layer;
     }
 
+    /** How wide the text of the page is by the document's own numbers, or null without a page. The zoom has no part in it. */
+    private textWidthPx(): number | null {
+        const geometry = this.pageGeometry();
+        if (null === geometry) return null;
+        const margins = pageMarginsOf(geometry);
+        const px = this.cssLengthToPx(geometry.width) - this.cssLengthToPx(margins.left) - this.cssLengthToPx(margins.right);
+
+        return px > 0 ? px : null;
+    }
+
     /**
      * Resolve a CSS length (297mm, 11pt) to px, which only the browser can do.
      *
@@ -3459,6 +3469,8 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             getContent:       () => this.content(),
             setContent:       (html) => this.content.set(html),
             anchor,
+            ofAFile:          this.preserveDocumentFormatting(),
+            textWidthPx:      this.textWidthPx(),
         };
         void this.actions.dispatch(node.actionType, node.actionParams, ctx);
     }

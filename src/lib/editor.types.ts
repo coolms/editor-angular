@@ -101,6 +101,10 @@ export interface EditorActionContext {
      * read it ignore the field.
      */
     readonly anchor?:          HTMLElement | null;
+    /** Whether the text is a document kept as a file (`preserveDocumentFormatting`): what a handler puts in then looks as the file will have it. */
+    readonly ofAFile?:         boolean;
+    /** How wide the text of the document's page is, in pixels at its full size; null or absent where there is no page. */
+    readonly textWidthPx?:     number | null;
 }
 
 /**

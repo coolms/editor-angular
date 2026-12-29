@@ -11,6 +11,9 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **A new table in a Word file is drawn the way it is saved**: a plain line round every cell, the margins of Word's cells, no
+  head row, and as wide as the text of its paper or the cell it stands in. It showed dashed lines and a bold first row, and the
+  file had neither; on small paper the saved table ran off the page. On a page a new table is as it was.
 - **A picture that stands beside the text keeps what the document says of it**: how the text goes round it (`data-wrap`), where
   it stands (`data-float`) and which drawing of the file it is (`data-kept-fragment`) come back from the editor as they went in.
   The picture is shown in the line, as before. A copy leaves the drawing to the first; a picture that is cut and put in elsewhere
