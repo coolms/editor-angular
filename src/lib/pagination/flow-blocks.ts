@@ -31,9 +31,9 @@ import { parseInherited, type InheritedRunValues } from '../inherited-run-values
  * container counts two plus its content -- are not re-derived anywhere; they are
  * read off the real document, which is the only copy that can be right.
  *
- * That is also why inline content the engine never sees (an image, a field
- * chip) causes no drift: it sits BETWEEN spans, so the gap in positions is
- * already there in the handles.
+ * That is also why inline content the engine never sees (a field chip) causes
+ * no drift: it sits BETWEEN spans, so the gap in positions is already there in
+ * the handles.
  */
 
 /** Marks that mean bold, across the extensions this editor ships. */
@@ -64,6 +64,9 @@ const ITALIC_MARKS = new Set(['italic', 'em']);
 const HEADING_NODE = 'heading';
 
 const HARD_BREAK_NODE = 'hardBreak';
+const PICTURE_NODE = 'image';
+/** The character that stands for a picture in the text the engine is given: `OBJECT_REPLACEMENT` of the engine, which is loaded later. */
+const PICTURE = String.fromCharCode(0xfffc);
 
 const TABLE_NODE = 'table';
 const TABLE_ROW_NODE = 'tableRow';
@@ -117,6 +120,11 @@ export interface BlockBox {
     readonly spaceAfterPx: number;
 }
 
+export interface PictureSize {
+    readonly widthPx: number;
+    readonly heightPx: number;
+}
+
 export interface TabSource {
     readonly styleTabs: (styleId: string) => readonly TabToken[];
     readonly defaultTabPx: number;
@@ -128,6 +136,8 @@ const NOTE_SCALE = 0.58;
 export interface FlowOptions {
     /** The number a note's mark at this position shows; absent for any other position. */
     readonly noteNumberAt?: (pos: number) => string | undefined;
+    /** How wide and high the picture at this position is drawn; null while it is not. */
+    readonly measurePictureAt?: (pos: number) => PictureSize | null;
     /** The writing width, for tables whose columns declare no width. */
     readonly contentWidthPx: number;
     /** The page, where floating tables are drawn beside the text; without it they are read in the text. */
@@ -495,11 +505,18 @@ function styled(block: FlowBlock, box: BlockBox | null): FlowBlock {
     };
 }
 
+/** The size a picture states, in points, for as long as it is not drawn. */
+function statedSize({ attrs }: ProseMirrorNode): PictureSize | null {
+    const { width, height } = attrs as { width?: number | null; height?: number | null };
+
+    return 'number' !== typeof width || 'number' !== typeof height ? null : { widthPx: width * PX_PER_POINT, heightPx: height * PX_PER_POINT };
+}
+
 /** A text block: its spans, each with the position of its first character. */
 function readBlock(
     node: ProseMirrorNode,
     offset: number,
-    { faceIsLoaded, tabs, spacings, indents, noteNumberAt, measureBoxAt }: Reading,
+    { faceIsLoaded, tabs, spacings, indents, noteNumberAt, measureBoxAt, measurePictureAt }: Reading,
     spaceAfterPx = 0,
 ): FlowBlock {
     const spacing = spacings.get(offset);
@@ -509,11 +526,18 @@ function readBlock(
 
     node.forEach((child, childOffset) => {
         // A page number and a note's mark are as wide as their digits and have ONE position, so each digit is a span at
-        // that position. A line break ends its line, and may send the next one below the floating tables. Any other
-        // non-text inline node adds no text and still occupies its position, which keeps the NEXT span's handle correct.
+        // that position. A line break ends its line, and may send the next one below the floating tables. A picture makes
+        // its line as tall as it is drawn. Any other non-text inline node adds no text and still occupies its position,
+        // which keeps the NEXT span's handle correct.
         if (HARD_BREAK_NODE === child.type.name) {
             const clear = breakClearOf(child.attrs['clear']);
             spans.push({ text: '\n', at: contentStart + childOffset, ...(null === clear ? {} : { clear }) });
+
+            return;
+        }
+        if (PICTURE_NODE === child.type.name) {
+            const image = measurePictureAt?.(contentStart + childOffset) ?? statedSize(child);
+            if (null !== image) spans.push({ text: PICTURE, at: contentStart + childOffset, image, ...runStyle(child, faceIsLoaded) });
 
             return;
         }

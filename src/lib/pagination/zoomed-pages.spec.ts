@@ -110,6 +110,14 @@ describe('a document of several pages', () => {
                 { provide: EDITOR_MANIFEST_PROVIDER, useValue: { getProfile: () => ({ contributors: [TABLE], allowedWidgets: [] }) } },
             ],
         });
+        await open();
+        passes = 0;
+        editor().on('transaction', ({ transaction }) => { if (transaction.getMeta(paginationKey) !== undefined) passes += 1; });
+    });
+    afterEach(() => { fixture.destroy(); frame.remove(); });
+
+    /** `ofAFile`: as the editor of a Word file, which has what a stored document carries and other text does not. */
+    async function open(ofAFile = false, text = DOC): Promise<void> {
         fixture = TestBed.createComponent(CoolmsEditorComponent);
         (fixture.componentInstance as unknown as { documentFonts: FontCatalogue }).documentFonts = FONTS as unknown as FontCatalogue;
         // As its host does: the editor has a height of its own, and its desk scrolls in it.
@@ -117,13 +125,11 @@ describe('a document of several pages', () => {
         frame.appendChild(fixture.nativeElement as HTMLElement);
         fixture.componentRef.setInput('profile', 'document');
         fixture.componentRef.setInput('pageGeometry', { width: '210mm', height: '297mm' });
-        fixture.componentInstance.content.set(DOC);
+        fixture.componentRef.setInput('preserveDocumentFormatting', ofAFile);
+        fixture.componentInstance.content.set(text);
         fixture.detectChanges();
         await settle();
-        passes = 0;
-        editor().on('transaction', ({ transaction }) => { if (transaction.getMeta(paginationKey) !== undefined) passes += 1; });
-    });
-    afterEach(() => { fixture.destroy(); frame.remove(); });
+    }
 
     const settle = async (): Promise<void> => {
         for (let i = 0; i < 4; i++) {
@@ -185,6 +191,59 @@ describe('a document of several pages', () => {
         });
         expect(firsts.length).toBe(papers.length - 1);
         firsts.forEach((bottom, i) => expect(Math.abs((bottom - papers[i + 1].top) / by - 20 / 25.4 * 96), `page ${i + 2}`).toBeLessThan(1));
+    });
+
+    describe('with a picture in its text', () => {
+        const CLOSE = 'data-shown-spacing="before:0 after:0"';
+        const lines = (count: number): string => Array.from({ length: count }, (_, i) => `<p ${CLOSE}>Line ${i + 1}</p>`).join('');
+        /** As wide and high as this in pixels, in one colour. */
+        const picture = (width: number, height: number): string => {
+            const canvas = Object.assign(document.createElement('canvas'), { width, height });
+            canvas.getContext('2d')!.fillRect(0, 0, width, height);
+            return canvas.toDataURL();
+        };
+        const file = async (html: string): Promise<void> => {
+            fixture.destroy();
+            await open(true, html);
+            for (let i = 0; i < 20 && within('.ProseMirror .cms-picture img').some((one) => !(one as HTMLImageElement).complete); i++) await settle();
+            await settle();
+        };
+        /** How far, in the page's own pixels, the text of the first page ends above the bottom margin. */
+        const spare = (): number => {
+            const gap = within('.ProseMirror .cms-page-gap')[0].getBoundingClientRect();
+            return (sheets()[0].bottom - gap.top) / scale() - 20 / 25.4 * 96;
+        };
+
+        it('goes on to the next page where the picture leaves no room, and not past the end of the paper', async () => {
+            await file(lines(27));
+            expect(sheets().length, 'the subject: without it there is one page').toBe(1);
+            await file(`<p ${CLOSE}><img src="${picture(40, 60)}" width="300" height="400"></p>${lines(27)}`);
+            expect(sheets().length).toBe(2);
+            expect(spare()).toBeGreaterThan(-1);
+            expect(spare(), 'and the page is used').toBeLessThan(40);
+        });
+
+        it('also when the picture says no size and comes later', async () => {
+            await file(`<p ${CLOSE}><img src="${picture(300, 700)}"></p>${lines(20)}`);
+            expect(sheets().length).toBe(2);
+            expect(spare()).toBeGreaterThan(-1);
+        });
+
+        it('makes its own line taller and no other, and stands on the line of the letters', async () => {
+            await file(`<p ${CLOSE}>${'word '.repeat(12)}<img src="${picture(40, 60)}" width="75" height="150"> ${'word '.repeat(60)}</p>`);
+            const [frameOf] = within('.ProseMirror .cms-picture');
+            // As the style sheet of a host does for every image.
+            frameOf.querySelector('img')!.style.verticalAlign = 'middle';
+            const [paragraph] = within('.ProseMirror p'), own = paragraph.getBoundingClientRect().height / scale();
+            const line = Number.parseFloat(getComputedStyle(paragraph).lineHeight);
+            expect(line).toBeLessThan(30);
+            expect(own, 'the subject: it has lines beside that of the picture').toBeGreaterThan(200 + 2 * line);
+            expect(own).toBeLessThan(200 + 7 * line);
+            const mark = document.createElement('span');
+            mark.style.cssText = 'display: inline-block; width: 1px; height: 1px';
+            frameOf.parentElement!.insertBefore(mark, frameOf);
+            expect((mark.getBoundingClientRect().bottom - frameOf.getBoundingClientRect().bottom) / scale()).toBeCloseTo(0, 0);
+        });
     });
 
     it('scrolls as far as its last page goes, and the paper lies under the text', async () => {

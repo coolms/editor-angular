@@ -253,6 +253,14 @@ describe('lineBoxesFrom', () => {
         expect(box?.heightPx).toBeCloseTo(18.09, 6);
     });
 
+    it('takes the letters alone of a line that a picture makes taller, which it does by itself', () => {
+        const pictured = { ...line(0, 418.09), textLinePx: 18.09 } as PlacedLine;
+        const dropped = { ...line(1, 498.09), dropPx: 80, textLinePx: 18.09 } as PlacedLine;
+
+        expect(lineBoxesFrom([block(1), block(9)], [{ lines: [pictured, line(0, 17), dropped] }]))
+            .toEqual([{ pos: 0, heightPx: 18.09 }, { pos: 8, heightPx: 18.09 }]);
+    });
+
     /**
      *  A table is ONE flow item and its cells' paragraphs are not among the
      * top-level ones, so nothing here can speak for them. Emitting a box for
@@ -344,6 +352,8 @@ describe('lineBoxesFrom, inside a table', () => {
         );
 
         expect(boxes).toEqual([{ pos: 4, heightPx: 16.5 }]);
+        const pictured = { ...line(0, 316.5), textLinePx: 16.5 } as PlacedLine;
+        expect(lineBoxesFrom([table([block(5)])], [{ lines: [], rows: [row([{ lines: [pictured] }])] }]), 'beside a picture').toEqual(boxes);
     });
 
     /** A floating table is no item of the flow: it rides with its paragraph, and its rows with the page's floats. */

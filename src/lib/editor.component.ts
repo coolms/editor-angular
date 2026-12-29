@@ -64,7 +64,7 @@ import {
     drawnHeightPx, floatDrawing, floatPushPx, pageAnchoredDownPx, sharedRoom, textAnchoredDownPx, textBand, type FloatOnPage,
     type FloatPage, type LineOnPage, type TextBand,
 } from './extensions/table/table-float';
-import { floatTableAt, floatsOfPages, flowBlocksFromDoc, fontFamiliesIn, pageOpensAt, rowPositionOf, tablesBeside, type BlockBox, type TabSource } from './pagination/flow-blocks';
+import { floatTableAt, floatsOfPages, flowBlocksFromDoc, fontFamiliesIn, pageOpensAt, rowPositionOf, tablesBeside, type BlockBox, type PictureSize, type TabSource } from './pagination/flow-blocks';
 import { alignPages } from './pagination/align-pages';
 import { atFullSize } from './pagination/measure-at-full-size';
 import { pageInView, type PagesSeen } from './pagination/page-in-view';
@@ -1571,7 +1571,9 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
 
             /* A document's picture: framed while selected, with a corner to
              * pull on either side where the document can be changed. */
-            .cms-picture { vertical-align: bottom; line-height: 0; }
+            /* Its foot on the baseline, as Word stands it, and the line keeps the room under the letters. The containment says so
+               for whatever is in it: a host's style sheet may centre every image, and the letters stood at its middle. */
+            .cms-picture { vertical-align: baseline; line-height: 0; contain: layout; }
             .cms-picture.ProseMirror-selectednode .cms-picture__frame { outline: 2px solid var(--cms-accent); outline-offset: 1px; }
             .cms-picture__out-of-reach { display: inline-block; box-sizing: border-box; padding: 6px; overflow: hidden; border: 1px dashed var(--cms-border); color: var(--cms-text-muted); font-size: 12px; line-height: 1.3; }
             .cms-picture__corner { display: none; position: absolute; bottom: -6px; width: 12px; height: 12px; box-sizing: border-box; border: 2px solid var(--cms-accent); background: var(--cms-surface); }
@@ -2502,6 +2504,12 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                 // reports is then the one of the layout, and agrees with `pagePx`,
                 // which comes from a probe outside the page.
                 measureHeightAt: (pos: number): number | null => drawnHeightPx(editor.view, pos),
+                measurePictureAt: (pos: number): PictureSize | null => {
+                    const node = editor.view.nodeDOM(pos);
+                    const { width, height } = node instanceof HTMLElement ? node.getBoundingClientRect() : { width: 0, height: 0 };
+
+                    return width > 0 && height > 0 ? { widthPx: width, heightPx: height } : null;
+                },
                 // Computed lengths are those of the layout, which no zoom enters.
                 measureBoxAt: (pos: number): BlockBox | null => {
                     const node = editor.view.nodeDOM(pos);
@@ -3653,6 +3661,11 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             proven = true;
         }
         this.tiptap.setEditable(!untracked(() => this.fixed()), false);
+
+        // A picture that says no size has its room only once it has come: then the pages are laid again. One that says it has it already.
+        this.tiptap.view.dom.addEventListener('load', ({ target }) => {
+            if (target instanceof HTMLImageElement && target.style.height === '') this.schedulePaginate();
+        }, true);
 
         // Bump once on mount. `tiptap` is a plain field, so nothing that reads
         // it is reactive until the tick moves -- without this the page counter
