@@ -243,9 +243,11 @@ describe("the document editor's paragraph styles", () => {
             await opened('<p data-style="Title" data-shown-align="center">One</p><ul><li data-shown-align="right">Two</li></ul>');
             const centre = host().querySelector<HTMLElement>('button[aria-label="Centre"]')!;
             expect([line(0).textAlign, line(1).textAlign, centre.classList.contains('cms-editor__btn--active')]).toEqual(['center', 'right', true]);
+            expect(centre.getAttribute('aria-pressed'), 'said to a screen reader too').toBe('true');
+            expect(host().querySelector('button[aria-label="Bold"]')?.hasAttribute('aria-pressed'), 'a tool that knows no state says none').toBe(false);
             centre.click();
             fixture.detectChanges();
-            expect([line(0).textAlign, centre.classList.contains('cms-editor__btn--active')]).toEqual(['left', false]);
+            expect([line(0).textAlign, centre.classList.contains('cms-editor__btn--active'), centre.getAttribute('aria-pressed')]).toEqual(['left', false, 'false']);
             expect(editor().getHTML(), 'which the paragraph then states').toContain('text-align: left');
             centre.click();
             expect(line(0).textAlign).toBe('center');
