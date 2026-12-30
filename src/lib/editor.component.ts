@@ -235,6 +235,7 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
                                 <button type="button"
                                         class="cms-editor__btn"
                                         [class.cms-editor__btn--active]="isActive(entry.node)"
+                                        [attr.aria-pressed]="entry.node.stateKeys.length > 0 ? isActive(entry.node) : null"
                                         [disabled]="sourceMode() && entry.node.id !== 'meta:source'"
                                         [title]="tooltip(entry.node)"
                                         [attr.aria-label]="translateLabel(entry.node.label)"

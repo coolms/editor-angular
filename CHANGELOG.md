@@ -11,11 +11,13 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **The tools of the toolbar say to a screen reader whether they are pressed**: bold, the lists, the alignments and every other
+  that is marked when it applies to the text at the caret.
 - **A new table in a Word file is drawn the way it is saved**: a plain line round every cell, the margins of Word's cells, no
   head row, and as wide as the text of its paper or the cell it stands in. It showed dashed lines and a bold first row, and the
-  file had neither; on small paper the saved table ran off the page.
+  file had neither; on small paper the saved table ran off the page. On a page a new table is as it was.
 - **A column more in a table whose columns state their widths gets its share**, and the table stays as wide as it was. The new
-  column stated none: in the saved file it was a strip a few millimetres wide, or the table ran off the page. On a page a new table is as it was.
+  column stated none: in the saved file it was a strip a few millimetres wide, or the table ran off the page.
 - **A picture that stands beside the text keeps what the document says of it**: how the text goes round it (`data-wrap`), where
   it stands (`data-float`) and which drawing of the file it is (`data-kept-fragment`) come back from the editor as they went in.
   The picture is shown in the line, as before. A copy leaves the drawing to the first; a picture that is cut and put in elsewhere
