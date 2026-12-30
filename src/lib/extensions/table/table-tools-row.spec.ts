@@ -567,6 +567,29 @@ describe('a table in the hand', () => {
         expect(all(), 'what is let go above its first row stands above it').toBe('One table(a2b2c2) - table(a1b1c1a3b3c3) Two End');
     });
 
+    it('puts a table above a paragraph that opens a page where the line shows it: at the text and not at the foot of the page before', async () => {
+        await mount(`<p>One</p><p>Two</p>${table(row(1))}<p>End</p>`);
+        const { doc } = editor().state, start = doc.child(0).nodeSize + 1;
+        const gap = (): HTMLElement => {
+            const drawn = document.createElement('div');
+            drawn.className = 'cms-page-gap';
+            drawn.style.cssText = 'display: block; height: 120px; pointer-events: none';
+            return drawn;
+        };
+        editor().registerPlugin(new Plugin({
+            props: { decorations: (state) => state.doc.eq(doc) ? DecorationSet.create(state.doc, [Decoration.widget(start, gap, { side: -1 })]) : null },
+        }));
+        await settle();
+        const text = root().querySelector('.cms-page-gap')!.getBoundingClientRect().bottom, box = cell('b1');
+        expect(text - said('One').bottom, 'the gap is drawn').toBeGreaterThan(100);
+        fire('move', box.left + 30, middle(box));
+        const at = handle().getBoundingClientRect();
+        drag([at.left + 9, at.top + 9], [box.left + 30, text + 3]);
+        expect(Math.abs(guide().getBoundingClientRect().top - text), 'the line is at the text').toBeLessThan(2);
+        letGo();
+        expect(all()).toBe('One table(a1b1c1) Two End');
+    });
+
     it('gives every selected row a height, and says one only where they agree', async () => {
         await mount(FOUR);
         const field = (): HTMLInputElement => frame.querySelector<HTMLInputElement>('.tbm__number')!;
