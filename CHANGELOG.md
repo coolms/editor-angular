@@ -27,6 +27,9 @@ predate this file would be a worse record than not having them.
   it stands (`data-float`) and which drawing of the file it is (`data-kept-fragment`) come back from the editor as they went in.
   The picture is shown in the line, as before. A copy leaves the drawing to the first; a picture that is cut and put in elsewhere
   in the same text takes it along, and one from another document arrives without it.
+- **A text opens where it was left** (`openAt`): the line at the upper edge of the desk, how far it was scrolled across and the
+  zoom. The editor tells where the person is from their first move on (`placeChange`); keeping it is the application's, and
+  neither is a change of the text. Whoever presses, types or scrolls before the place is known stays where they are.
 - **The styles of a Word file stand in a panel beside the page**, as tiles with a sample of each, as a list or as samples only:
   a press gives one to the paragraph the caret is in. The panel is `cms-side-panel` of `@coolms/core-angular`; how it was left
   is kept for the person.
