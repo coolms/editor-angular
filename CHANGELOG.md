@@ -11,6 +11,9 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **What is typed after a link is put in follows the link.** The link stayed selected when its window closed, so the next key
+  replaced the linked words, or the address that had just been put in. With the caret in a link the window gives that link the
+  new address, where it put a second one into the middle of its words; and closed without an answer it gives the text the keys back.
 - **A floating table stands as far across the page as its file says**, also where that reaches into the margin, as in Word. It was
   moved back until it ended with the text: a point or two for a table at the edge of its column.
 - **The tools of the toolbar say to a screen reader whether they are pressed**: bold, the lists, the alignments and every other
@@ -58,9 +61,10 @@ predate this file would be a worse record than not having them.
 - **A table is taken in the hand, as in Word**: left of a row and above a column the pointer is an arrow, a press selects the
   row or the column and a drag several; a handle at the corner selects the whole table. A drag of that handle moves a table of
   the text above or below other blocks, and a line shows where it will stand. Beside another table and at the end of the text it
-  gets an empty paragraph after it: a Word file draws two tables with nothing between them as one. The handle says and shows
-  both; that of a floating table, which stays where its file puts it, says only that it selects. The letters of all selected
-  cells look alike; those of the last one had the colour of selected text.
+  gets an empty paragraph after it: a Word file draws two tables with nothing between them as one. Above a paragraph that opens
+  a page the line stands at its text, no longer at the foot of the page before. The handle says and shows both; that of a
+  floating table, which stays where its file puts it, says only that it selects. The letters of all selected cells look alike;
+  those of the last one had the colour of selected text.
 - **The line between two columns, and the one under a row, follow the hand** at every zoom: what one column gains the next one
   gives, and the other columns stay. The line went too far on a page drawn large and widened the table.
 - **The tools of a table and of a picture say what is selected now**: the height and the repeat of a row, and the size and the

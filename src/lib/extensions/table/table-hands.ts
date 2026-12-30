@@ -3,7 +3,7 @@ import { CellSelection, TableMap } from '@tiptap/pm/tables';
 import type { EditorView } from '@tiptap/pm/view';
 import { isFloatingTable } from './table-float-plugin';
 import {
-    aboveFloats, allCellsOf, cellsOf, columnAt, columnEdges, columnRoom, moveBlock, moveColumnLine, moveRowLine, placeAt, rowAt, standing, tableAt, tableNear, tableOfSelection,
+    aboveFloats, allCellsOf, cellsOf, columnAt, columnEdges, columnRoom, moveBlock, moveColumnLine, moveRowLine, placeAt, rowAt, standing, tableAt, tableNear, tableOfSelection, textTop,
     type DrawnTable, type TablePlace,
 } from './table-places';
 
@@ -252,7 +252,7 @@ class TableHands {
             const block = this.view.nodeDOM(offset);
             if (!(block instanceof HTMLElement) || isFloatingTable(node)) return;
             const box = block.getBoundingClientRect(), table = tableAt(this.view, offset);
-            const top = table === null ? box.top : Math.max(box.top, standing(this.view, table).top);
+            const top = table === null ? textTop(block) : Math.max(box.top, standing(this.view, table).top);
             for (const edge of [{ pos: aboveFloats(doc, offset), y: top }, { pos: offset + node.nodeSize, y: box.bottom }]) {
                 if (best === null || Math.abs(edge.y - y) < Math.abs(best.y - y)) best = edge;
             }

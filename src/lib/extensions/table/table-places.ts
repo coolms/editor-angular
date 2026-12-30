@@ -161,6 +161,13 @@ export function placeAt(view: EditorView, target: EventTarget | null, x: number,
     return null;
 }
 
+/** Where the text of a block begins on the screen. One that opens a page has the gap between the pages drawn at its start: that is not the text. */
+export function textTop(block: HTMLElement): number {
+    let first = block.firstChild;
+    while (first instanceof HTMLElement && !first.classList.contains('cms-page-gap')) first = first.firstChild;
+    return first instanceof HTMLElement ? first.getBoundingClientRect().bottom : block.getBoundingClientRect().top;
+}
+
 /** The table whose handle the pointer may want: the one it is over, or just beside or above. */
 export function tableNear(view: EditorView, target: EventTarget | null, x: number, y: number, room: number): DrawnTable | null {
     const over = cellOf(view, target);

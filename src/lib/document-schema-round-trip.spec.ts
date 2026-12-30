@@ -17,7 +17,8 @@ import Paragraph from '@tiptap/extension-paragraph';
 import Strike from '@tiptap/extension-strike';
 import Text from '@tiptap/extension-text';
 import Underline from '@tiptap/extension-underline';
-import { Plugin } from '@tiptap/pm/state';
+import { Plugin, TextSelection } from '@tiptap/pm/state';
+import { CellSelection } from '@tiptap/pm/tables';
 
 import Code from '@tiptap/extension-code';
 import { CalloutNode } from './extensions/callout/callout-node';
@@ -938,6 +939,88 @@ describe('a link in the text', () => {
 
         expect(editor.getText()).toBe(address);
         expect(hrefs()).toEqual([address]);
+    });
+
+    describe('and the next key after its window', () => {
+        const DESKS = 'https://example.test/desks';
+        const answered = (given: string | null, first: () => void = () => undefined): Promise<void> => {
+            const injector = { get: (token: unknown) => (token === Dialog ? { open: () => { first(); return { closed: of(given) }; } } : null) };
+            return new EditorOpenLinkDialogHandler().execute({}, { editor, injector } as unknown as EditorActionContext);
+        };
+        /** Types as a browser does: in place of what is selected, each sign offered to the units first. */
+        const type = (text: string): void => {
+            for (const sign of text) {
+                const { view } = editor, { from, to } = view.state.selection;
+                if (!view.someProp('handleTextInput', (handle) => handle(view, from, to, sign, () => view.state.tr.insertText(sign)))) view.dispatch(view.state.tr.insertText(sign));
+            }
+        };
+        const shown = (): string => editor.getHTML().replace(/<a [^>]*href="([^"]*)"[^>]*>/g, '<a $1>');
+
+        it.each([' now', ', on Thursday', 's'])('an address put in stays, and is followed by what is typed: "%s"', async (next) => {
+            await open('<p></p>');
+            await answered(DESKS);
+            type(next);
+            expect(shown()).toBe(`<p><a ${DESKS}>${DESKS}</a>${next}</p>`);
+        });
+
+        it.each([[2, 7], [7, 2]])('linked words stay, selected from %i to %i', async (from, to) => {
+            await open('<p>a desks here</p>');
+            editor.view.dispatch(editor.state.tr.setSelection(TextSelection.create(editor.state.doc, from + 1, to + 1)));
+            await answered(DESKS);
+            type('!');
+            expect(shown()).toBe(`<p>a <a ${DESKS}>desks</a>! here</p>`);
+        });
+
+        it('a link the caret stands in gets the new address, and its words stay', async () => {
+            await open('<p>two <a href="https://example.test/old">desks</a> here</p>');
+            editor.commands.setTextSelection(7);
+            await answered(DESKS);
+            type('!');
+            expect(shown()).toBe(`<p>two <a ${DESKS}>desks</a>! here</p>`);
+        });
+
+        it('linked cells of a table stay, and the last goes on', async () => {
+            await open('<table><tbody><tr><td><p>one</p></td><td><p>two</p></td></tr></tbody></table><p>end</p>', CmsTable, CmsTableRow, CmsTableHeader, CmsTableCell);
+            const cells: number[] = [];
+            editor.state.doc.descendants((node, at) => void (node.type.name === 'tableCell' && cells.push(at)));
+            editor.view.dispatch(editor.state.tr.setSelection(CellSelection.create(editor.state.doc, cells[0], cells[1])));
+            await answered(DESKS);
+            type('!');
+            const read = new DOMParser().parseFromString(editor.getHTML(), 'text/html');
+            expect([...read.querySelectorAll('td')].map((cell) => cell.textContent)).toEqual(['one', 'two!']);
+            expect([...read.querySelectorAll('td a')].map((a) => a.textContent)).toEqual(['one', 'two']);
+        });
+
+        it('a linked picture stays selected', async () => {
+            await open(`<p>${picture}</p>`, DocumentImageNode);
+            editor.commands.setNodeSelection(1);
+            await answered(DESKS);
+            expect(aroundPicture()).toEqual([DESKS]);
+            expect([editor.state.selection.from, editor.state.selection.to]).toEqual([1, 2]);
+        });
+
+        it.each([DESKS, null])('nothing happens when the text is gone by then: %s', async (given) => {
+            await open('<p>words</p>');
+            await expect(answered(given, () => editor.destroy())).resolves.toBeUndefined();
+        });
+
+        it('closed without an answer the text has the keys again, and is as it was', async () => {
+            await open('<p>words</p>');
+            const { dom } = editor.view, other = document.createElement('input');
+            document.body.append(dom, other);
+            onTestFinished(() => { other.remove(); dom.remove(); });
+            await answered(null, () => other.focus());
+            await vi.waitFor(() => expect(document.activeElement).toBe(dom));
+            expect(editor.getHTML()).toBe('<p>words</p>');
+        });
+
+        it.each([['the registry', (unit: Parameters<typeof linkAsRead>[0]) => unit], ['a stored template', linkAsRead]])('typed at the end of a link is no part of it: %s', async (_name, read) => {
+            reading = read as typeof linkAsRead;
+            await open(`<p><a href="${DESKS}">desks</a></p>`);
+            editor.commands.setTextSelection(6);
+            type('!');
+            expect(shown()).toBe(`<p><a ${DESKS}>desks</a>!</p>`);
+        });
     });
 });
 

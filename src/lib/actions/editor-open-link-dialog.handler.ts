@@ -2,6 +2,8 @@ import { Dialog, DialogRef } from '@angular/cdk/dialog';
 import { Component, ChangeDetectionStrategy, computed, inject, signal } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { linkMayLead, linkScheme } from '@coolms/ui-client';
+import { isNodeSelection } from '@tiptap/core';
+import { Selection } from '@tiptap/pm/state';
 import { firstValueFrom } from 'rxjs';
 import type { EditorActionContext, EditorActionHandler } from '../editor.types';
 
@@ -62,29 +64,44 @@ export class EditorLinkDialogComponent {
 
 /**
  * Handles `editor.openLinkDialog`. Opens a CDK Dialog with a URL input;
- * on confirm, applies the `link` mark to the current selection (or extends
- * the selection over the typed URL when no text is selected).
+ * on confirm, applies the `link` mark to the selection - or, with no
+ * selection, gives the link under the cursor the new address, or inserts the
+ * URL as visible text and links it. The cursor then stands after the link, so
+ * that what is typed next follows it. A cancel changes nothing; the text has
+ * the keys again either way.
  */
 export class EditorOpenLinkDialogHandler implements EditorActionHandler {
     async execute(_params: Readonly<Record<string, unknown>>, ctx: EditorActionContext): Promise<void> {
+        const { editor } = ctx;
         const dialog = ctx.injector.get(Dialog);
         const ref = dialog.open<string | null>(EditorLinkDialogComponent, {
             backdropClass: 'cdk-overlay-dark-backdrop',
         });
         const url = await firstValueFrom(ref.closed);
-        if (!url) return;
-
-        const { from, to } = ctx.editor.state.selection;
-        if (from === to) {
-            // No selection -- insert the URL as visible text and link it. As text, not as HTML: `<b>` in an address
-            // makes nothing bold.
-            ctx.editor.chain().focus()
-                .insertContent({ type: 'text', text: url })
-                .setTextSelection({ from, to: from + url.length })
-                .setLink({ href: url })
-                .run();
-        } else {
-            ctx.editor.chain().focus().setLink({ href: url }).run();
+        // The text may be gone by now: a page left while the window stood open.
+        if (editor.isDestroyed) return;
+        const asked = editor.chain().focus();
+        if (!url) {
+            asked.run();
+            return;
         }
+
+        const { selection } = editor.state;
+        if (selection.empty && editor.isActive('link')) {
+            asked.extendMarkRange('link');
+        } else if (selection.empty) {
+            // As text, not as HTML: `<b>` in an address makes nothing bold.
+            asked.insertContent({ type: 'text', text: url }).setTextSelection({ from: selection.from, to: selection.from + url.length });
+        }
+        asked.setLink({ href: url });
+        // Left selected, the link would be replaced by the next key; a picture stays selected, as it was.
+        if (!isNodeSelection(selection)) {
+            asked.command(({ tr }) => {
+                // The end of selected table cells, or of the whole text, is no place in a line: the nearest one before it.
+                tr.setSelection(Selection.near(tr.doc.resolve(tr.selection.to), -1));
+                return true;
+            });
+        }
+        asked.run();
     }
 }
