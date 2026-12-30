@@ -11,6 +11,8 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **A floating table stands as far across the page as its file says**, also where that reaches into the margin, as in Word. It was
+  moved back until it ended with the text: a point or two for a table at the edge of its column.
 - **The tools of the toolbar say to a screen reader whether they are pressed**: bold, the lists, the alignments and every other
   that is marked when it applies to the text at the caret.
 - **A new table in a Word file is drawn the way it is saved**: a plain line round every cell, the margins of Word's cells, no

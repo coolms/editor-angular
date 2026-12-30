@@ -199,7 +199,7 @@ export function readTableFloat(value: unknown): TableFloat | null {
 /** How a floating table is drawn in the text column: on which side, how far in, and how far down from its place. */
 export interface FloatDrawing {
     readonly side: 'left' | 'right' | 'center';
-    /** From the column's left edge to the table's, in pixels. */
+    /** From the column's left edge to the table's, in pixels; negative in the margin. */
     readonly leftPx: number;
     /** Down from where its paragraph puts it (negative is up), in pixels. */
     readonly downPx: number;
@@ -218,7 +218,8 @@ export function floatDrawing(float: TableFloat, widthPx: number, page: FloatPage
     if (spec === 'right' || spec === 'outside') return { side: 'right', leftPx: Math.max(0, columnPx - widthPx), downPx };
     if (spec === 'center') return { side: 'center', leftPx: Math.max(0, (columnPx - widthPx) / 2), downPx };
     const fromColumn = (float.x ?? 0) / TWIPS_PER_PX - (float.h === 'page' ? page.marginLeftPx : 0);
-    const leftPx = Math.min(Math.max(0, fromColumn), Math.max(0, columnPx - widthPx));
+    // A distance is kept as it is, into the margin too: Word holds such a table at the left edge of the paper and nowhere else.
+    const leftPx = Math.max(-page.marginLeftPx, fromColumn);
     return { side: leftPx + widthPx / 2 > columnPx / 2 ? 'right' : 'left', leftPx, downPx };
 }
 
@@ -258,7 +259,7 @@ export function floatStyle(float: TableFloat, widthPx: number, page: FloatPage, 
     if (drawn.side === 'left') {
         return [width, 'float: left', `margin-left: ${px(drawn.leftPx)}`, `margin-right: ${px(float.gap.right / TWIPS_PER_PX)}`, down, below].join('; ');
     }
-    return [width, 'float: right', `margin-right: ${px(Math.max(0, columnPx - drawn.leftPx - widthPx))}`,
+    return [width, 'float: right', `margin-right: ${px(columnPx - drawn.leftPx - widthPx)}`,
         `margin-left: ${px(float.gap.left / TWIPS_PER_PX)}`, down, below].join('; ');
 }
 

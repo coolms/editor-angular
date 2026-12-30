@@ -47,8 +47,29 @@ describe('floatDrawing', () => {
         expect(floatDrawing(readTableFloat('h:page x:5924 v:text y:-3813')!, 300, PAGE).downPx).toBeCloseTo(-254.2, 1);
     });
 
-    it('never past the column: a table wider than the room left stays inside it', () => {
-        expect(floatDrawing(readTableFloat('h:page x:12000 v:text')!, 300, PAGE).leftPx).toBe(398);
+    it('a distance is kept as the file gives it, into both margins, as far as the left edge of the paper', () => {
+        const at = (float: string): number => floatDrawing(readTableFloat(float)!, 300, PAGE).leftPx;
+        // The column is 698 px wide, 48 px into the paper: a table of 300 px that ends with it starts at 398.
+        expect(at('h:page x:6750 v:text'), '4 px past the text, as in the file').toBe(402);
+        expect(at('h:margin x:-300 v:text'), 'into the left margin').toBe(-20);
+        expect(at('h:margin x:-2000 v:text'), 'no further than the paper').toBe(-48);
+        expect(at('h:margin xspec:right v:text'), 'an alignment keeps to the text').toBe(398);
+    });
+
+    it('is drawn where it is counted, past the text too, and the words keep clear of it', () => {
+        const host = document.createElement('div');
+        document.body.append(host);
+        for (const [float, leftPx] of [['h:page x:6750 v:text gap:180,180,0,0', 402], ['h:margin x:-300 v:text gap:180,180,0,0', -20]] as const) {
+            const read = readTableFloat(float)!;
+            host.innerHTML = `<div style="width: 698px; margin-left: 48px; font: 16px/20px sans-serif"><div data-table style="${floatStyle(read, 300, PAGE)}; height: 40px"></div>`
+                + `<p style="margin: 0"><span>${'word '.repeat(60)}</span></p></div>`;
+            const column = host.firstElementChild!.getBoundingClientRect(), table = host.querySelector('[data-table]')!.getBoundingClientRect();
+            const line = host.querySelector('span')!.getClientRects()[0]!;
+            expect(table.left - column.left, float).toBeCloseTo(leftPx, 1);
+            if (leftPx > 0) expect(line.right, 'the words end before it').toBeLessThanOrEqual(table.left - 12 + 5);
+            else expect(line.left - table.right, 'the words start after it').toBeCloseTo(12, 1);
+        }
+        host.remove();
     });
 });
 
