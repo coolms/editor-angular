@@ -56,6 +56,7 @@ import { linkAsRead } from './extensions/link/cms-link';
 import { uniqueByName } from './registry/unique-by-name';
 import type { BorderStyle, FontCatalogue } from '@coolms/document-engine';
 import { faceIsLoaded, loadDocumentFonts, loadFontManifest } from './pagination/document-fonts';
+import { blockAt, heightOf, type PlaceInText } from './pagination/place-in-text';
 import { defaultTabPx, parseTabTokens } from './pagination/tab-stops';
 import { lineDropKey } from './pagination/line-drops';
 import { tabWidthKey, tabWidthsFrom } from './pagination/tab-widths';
@@ -114,6 +115,9 @@ const SHEET_GUTTER_PX = 32;
 
 /** Workspace visible between two sheets -- the gap that makes them two. */
 const SHEET_GAP_PX = 24;
+
+/** What a person does first when they begin to use the editor. */
+const MOVES = ['pointerdown', 'touchstart', 'wheel', 'keydown'];
 
 /**
  * The paged canvas writes in the DOCUMENT's font, not the interface's.
@@ -1761,6 +1765,14 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
      */
     readonly readOnly = input<boolean>(false);
 
+    /**
+     * Where the person left this text. The desk goes there as soon as the pages are laid out, and stays there through every
+     * layout after it, until the person first presses, types or scrolls. One that comes after that is not used.
+     */
+    readonly openAt = input<PlaceInText | null>(null);
+    /** Where the desk stands, told from the person's first move on: on every scroll, zoom and layout. No change of the text. */
+    readonly placeChange = output<PlaceInText>();
+
     @ViewChild('editorMount') private editorMountRef?: ElementRef<HTMLElement>;
 
     private readonly host         = inject<ElementRef<HTMLElement>>(ElementRef);
@@ -2078,11 +2090,23 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         effect((onCleanup) => {
             const scroller = this.scroller()?.nativeElement;
             if (undefined === scroller) return;
-            const follow = (): void => this.followScroll();
+            const follow = (): void => { this.followScroll(); this.tellPlace(); };
             scroller.addEventListener('scroll', follow, { passive: true });
             // A desk that is new, as after the source, stands at its beginning, whatever page the old one stood at.
             untracked(() => { this.turnedTo = null; this.followScroll(); });
             onCleanup(() => scroller.removeEventListener('scroll', follow));
+        });
+
+        effect((onCleanup) => {
+            const host = this.host.nativeElement;
+            // Under the notice of a page still being laid out there is nothing to move.
+            const moved = (): void => { this.moved ||= this.canvasReady(); };
+            for (const kind of MOVES) host.addEventListener(kind, moved, { capture: true, passive: true });
+            onCleanup(() => { for (const kind of MOVES) host.removeEventListener(kind, moved, true); });
+        });
+        effect(() => {
+            this.openAt();
+            untracked(() => this.standAtPlace());
         });
 
         // A press on the page holds the rows of tools as they are, and a row that comes or goes above the page leaves the
@@ -2236,6 +2260,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
     protected resetZoom(): void {
         this.zoomOverride.set(null);
         this.fitSheet();
+        this.tellPlace();
     }
 
     /**
@@ -2308,6 +2333,39 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         const clamped = Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, next));
         this.zoomOverride.set(Math.round(clamped * 1000) / 1000);
         this.fitSheet();
+        this.tellPlace();
+    }
+
+    /** The person has pressed, typed or scrolled on the pages laid out: from then on they are followed, and taken nowhere. */
+    private moved = false;
+
+    /** After a layout: whoever has not moved yet is where they left the text, whoever has is followed. */
+    private standAtPlace(): void {
+        const place = this.openAt();
+        const scroller = this.scroller()?.nativeElement;
+        if (this.moved) { this.tellPlace(); return; }
+        if (place === null || scroller === undefined || !this.tiptap || !this.canvasReady()) return;
+        const { zoom, left = 0 } = place;
+        if (zoom !== undefined) {
+            this.zoomOverride.set(zoom === 'fit' ? null : Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, zoom / 100)));
+            this.fitSheet();
+        }
+        const drawn = this.zoomNow();
+        const height = heightOf(this.tiptap.view, place, drawn);
+        scroller.scrollTop = height === null ? 0 : scroller.scrollTop + height - scroller.getBoundingClientRect().top;
+        scroller.scrollLeft = left * drawn;
+    }
+
+    private tellPlace(): void {
+        const scroller = this.scroller()?.nativeElement;
+        if (!this.moved || scroller === undefined || !this.tiptap || !this.paged() || !this.canvasReady()) return;
+        const drawn = this.zoomNow();
+        const chosen = this.zoomOverride();
+        this.placeChange.emit({
+            ...blockAt(this.tiptap.view, scroller.getBoundingClientRect().top, drawn),
+            left: Math.round(scroller.scrollLeft / drawn),
+            zoom: chosen === null ? 'fit' : Math.round(chosen * 100),
+        });
     }
 
     /** The page drawn at its zoom, and laid out: for a file that opens and for other paper. */
@@ -2733,6 +2791,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             sheet.style.height = pagePx + 'px';
             return sheet;
         }));
+        this.standAtPlace();
     }
 
     /** The `<tr>` ProseMirror drew for one row of one table, or null. */

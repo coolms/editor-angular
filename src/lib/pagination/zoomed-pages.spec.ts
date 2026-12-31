@@ -10,6 +10,7 @@ import { provideCoolmsEditor } from '../providers/provide-coolms-editor';
 import { loadPaginationEngine } from './engine';
 import { atFullSize } from './measure-at-full-size';
 import { pageInView } from './page-in-view';
+import type { PlaceInText } from './place-in-text';
 import { paginationKey } from './pagination-extension';
 
 /**
@@ -361,6 +362,111 @@ describe('a document of several pages', () => {
             expect(Math.abs(top()), `at ${zoom}`).toBeLessThan(3);
         }
         expect(says()).toBe(before);
+    });
+
+    describe('the place where the person left it', () => {
+        let told: PlaceInText[];
+
+        beforeEach(() => {
+            told = [];
+            fixture.componentInstance.placeChange.subscribe((place) => told.push(place));
+        });
+        const openAt = async (place: PlaceInText): Promise<void> => {
+            fixture.componentRef.setInput('openAt', place);
+            await settle();
+        };
+        const laidOut = async (): Promise<void> => {
+            (fixture.componentInstance as unknown as { repaginate(): void }).repaginate();
+            await settle();
+        };
+        const person = (kind = 'wheel'): void => { desk().dispatchEvent(new Event(kind, { bubbles: true })); };
+        /** How far the top of a block, a heading or a table, is from the upper edge of the desk, at full size. */
+        const fromEdge = (block: number): number => (page().children[block].getBoundingClientRect().top - desk().getBoundingClientRect().top) / scale();
+
+        it('is taken as soon as it is known, kept through every layout, and told to nobody', async () => {
+            await openAt({ block: 9, into: 40, left: 0, zoom: 75 });
+            const table = (): HTMLElement => within('.ProseMirror table')[4];
+            const under = (): number => (desk().getBoundingClientRect().top - table().getBoundingClientRect().top) / scale();
+            expect(scale()).toBeCloseTo(0.75, 3);
+            expect(under(), 'into the fifth table').toBeCloseTo(40, 0);
+            expect(desk().scrollTop).toBeGreaterThan(500);
+
+            // The fonts of the file come, and their lines are higher.
+            const before = desk().scrollTop;
+            const higher = { ...FONT, naturalLineHeight: (px: number) => px * 1.6, ascent: (px: number) => px * 1.3 };
+            (fixture.componentInstance as unknown as { documentFonts: FontCatalogue }).documentFonts
+                = { ...FONTS, resolve: () => ({ font: higher, family: 'Test', substitutedFor: null }) } as unknown as FontCatalogue;
+            await laidOut();
+            expect(under(), 'after a layout').toBeCloseTo(40, 0);
+            expect(desk().scrollTop, 'the subject: the place moved on the page').not.toBeCloseTo(before, 0);
+            expect(told).toEqual([]);
+        });
+
+        it('is told from the first move on, in whole numbers, and is the same at every zoom', async () => {
+            desk().scrollTop = 300;
+            await settle();
+            expect(told, 'before the person has moved').toEqual([]);
+
+            person();
+            await show(1);
+            desk().scrollTop = 1500;
+            await settle();
+            const at = told.at(-1)!;
+            expect(at.zoom).toBe(100);
+            expect(at.block).toBeGreaterThan(1);
+            for (const zoom of [0.6, 1.9, 1.125, 'fit'] as const) {
+                await show(zoom);
+                expect(told.at(-1)!.block, `the block at ${zoom}`).toBe(at.block);
+                expect(Math.abs(told.at(-1)!.into! - at.into!), `into it at ${zoom}`).toBeLessThan(4);
+            }
+            expect(told.at(-1)!.zoom).toBe('fit');
+            expect(told.flatMap(({ block, into, left, zoom }) => [block, into, left, zoom === 'fit' ? 0 : zoom]).every(Number.isInteger)).toBe(true);
+        });
+
+        it('leads back to where it was told, across as well, on a page wider than the desk', async () => {
+            person('keydown');
+            await show(1.9);
+            desk().scrollTop = 2345;
+            desk().scrollLeft = 120;
+            await settle();
+            const place = told.at(-1)!, was = [desk().scrollTop, desk().scrollLeft];
+            (fixture.componentInstance as unknown as { moved: boolean }).moved = false;
+            await show('fit');
+            desk().scrollTop = 0;
+            await openAt(place);
+            expect(Math.abs(desk().scrollTop - was[0]), 'down').toBeLessThan(2);
+            expect(Math.abs(desk().scrollLeft - was[1]), 'across').toBeLessThan(2);
+        });
+
+        it('is not used for somebody who has moved already', async () => {
+            person('pointerdown');
+            await openAt({ block: 9, into: 40, zoom: 75 });
+            await laidOut();
+            expect(desk().scrollTop).toBe(0);
+            expect(scale(), 'Fit').toBeGreaterThan(1.1);
+        });
+
+        it('is used for somebody who pressed something while the pages were not laid out yet', async () => {
+            const { canvasReady } = fixture.componentInstance as unknown as { canvasReady: { set(ready: boolean): void } };
+            canvasReady.set(false);
+            for (const kind of ['pointerdown', 'wheel', 'keydown']) person(kind);
+            canvasReady.set(true);
+            await openAt({ block: 9, into: 40, zoom: 75 });
+            await laidOut();
+            expect(scale()).toBeCloseTo(0.75, 3);
+            expect(desk().scrollTop).toBeGreaterThan(0);
+            expect(told).toEqual([]);
+        });
+
+        it('is the last block of a text that has become shorter, and the beginning is the beginning', async () => {
+            await openAt({ block: 900, into: 5000 });
+            const last = page().children.length - 1;
+            expect(page().children[last].textContent).toBe('The end');
+            expect(desk().getBoundingClientRect().bottom - desk().getBoundingClientRect().top - fromEdge(last) * scale(), 'seen').toBeGreaterThan(0);
+            expect(scale(), 'the zoom stays when none is told').toBeGreaterThan(1.1);
+            await openAt({ block: 0, into: 0, zoom: 'fit' });
+            expect(desk().scrollTop).toBe(0);
+        });
     });
 
     it('is laid out again on a screen of another ratio, whose lines are other whole pixels', async () => {
