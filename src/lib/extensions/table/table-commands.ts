@@ -129,6 +129,8 @@ export interface TableMenuButton {
     readonly command: TableCommand;
     readonly icon:    string;
     readonly label:   string;
+    /** Said beside the icon, where the icon alone would have to be guessed. */
+    readonly words?:  string;
 }
 
 /** Buttons rendered as one separated group in the bubble menu. */
@@ -149,7 +151,7 @@ export const TABLE_MENU_GROUPS: ReadonlyArray<TableMenuGroup> = [
         buttons: [
             { command: 'addRowBefore', icon: 'bi-arrow-bar-up',   label: 'Insert row above' },
             { command: 'addRowAfter',  icon: 'bi-arrow-bar-down', label: 'Insert row below' },
-            { command: 'deleteRow',    icon: 'bi-x-square',       label: 'Delete row' },
+            { command: 'deleteRow',    icon: 'bi-x-square',       label: 'Delete row', words: 'Delete row' },
         ],
     },
     {
@@ -157,7 +159,7 @@ export const TABLE_MENU_GROUPS: ReadonlyArray<TableMenuGroup> = [
         buttons: [
             { command: 'addColumnBefore', icon: 'bi-arrow-bar-left',  label: 'Insert column left' },
             { command: 'addColumnAfter',  icon: 'bi-arrow-bar-right', label: 'Insert column right' },
-            { command: 'deleteColumn',    icon: 'bi-x-square',        label: 'Delete column' },
+            { command: 'deleteColumn',    icon: 'bi-x-square',        label: 'Delete column', words: 'Delete column' },
         ],
     },
     {
@@ -165,7 +167,7 @@ export const TABLE_MENU_GROUPS: ReadonlyArray<TableMenuGroup> = [
         buttons: [
             { command: 'mergeCells',      icon: 'bi-union',        label: 'Merge cells' },
             { command: 'splitCell',       icon: 'bi-layout-split', label: 'Split cell' },
-            { command: 'toggleHeaderRow', icon: 'bi-border-top',   label: 'Toggle header row' },
+            { command: 'toggleHeaderRow', icon: 'bi-border-top',   label: 'Toggle header row', words: 'Header row' },
         ],
     },
     {

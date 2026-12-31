@@ -11,6 +11,18 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+- **The tools of a document stand on tabs**: Home, Insert, Layout and View, one row of tools under their names. The tools of
+  a table and of a picture come on a tab of their own, marked by its colour, while the caret is in one; it does not take the
+  place of the tab in use, so the page stays where it is, and when it goes the tab before is shown again. The row can be hidden.
+  On a phone the names stand at the bottom and the tools are drawn sideways. A message or a comment keeps its one row. A tool
+  whose picture would have to be guessed says its name beside it, so deleting a row and deleting a column look different.
+- **An editor's owner puts its own tools on a tab** (`CmsEditorToolDirective`, `<ng-template cmsEditorTool="layout">`), as the
+  paper of a file on Layout.
+- **The boxes of the table and picture tools** are as large as the other tools on a phone, and those of a picture follow the
+  dark theme.
+- **A host can say what typing turns into formatting** (`typingRules`): one unit whose rules run in place of those of every other
+  unit, as `typingUnit` of `@coolms/editor-client` for a message. Without it nothing changes.
+
 ## 2.0.0-alpha.10 (2026-12-31)
 
 - **It asks for `@coolms/document-engine` 0.1.0-alpha.14 or later**: lines beside a floating table end where they are drawn, also where the table reaches into the margin.

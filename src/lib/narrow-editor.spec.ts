@@ -53,13 +53,13 @@ describe('the document editor on a phone', () => {
             fixture.detectChanges();
         }
     };
-    async function mount(width: number): Promise<ComponentFixture<CoolmsEditorComponent>> {
+    async function mount(width: number, html = '<p>One</p><p>Two</p>'): Promise<ComponentFixture<CoolmsEditorComponent>> {
         frame.style.width = `${width}px`;
         const fixture = TestBed.createComponent(CoolmsEditorComponent);
         frame.appendChild(fixture.nativeElement as HTMLElement);
         fixture.componentRef.setInput('profile', 'document');
         fixture.componentRef.setInput('pageGeometry', { width: '210mm', height: '297mm' });
-        fixture.componentInstance.content.set('<p>One</p><p>Two</p>');
+        fixture.componentInstance.content.set(html);
         fixture.detectChanges();
         await settle(fixture);
         return fixture;
@@ -83,62 +83,103 @@ describe('the document editor on a phone', () => {
 
     /** The tools a person sees in the row; one the row has no room for keeps its place out of sight. */
     const shown = (root: ParentNode): HTMLElement[] => [...root.querySelectorAll<HTMLElement>('.cms-toolbar-row__entry:not([inert]) .cms-editor__btn')];
-    const more = (): HTMLElement => within('.cms-editor__toolbar [data-test="cms-toolbar-row-more"]')[0];
+    const tools = (): HTMLElement => within('.cms-toolbar-tabs__tools')[0];
+    const tabs = (): string[] => within('[role="tab"]').map(t => t.textContent!.trim());
+    const choose = async (fixture: ComponentFixture<unknown>, name: string): Promise<void> => { within(`[data-tab="${name}"]`)[0].click(); await settle(fixture); };
+    const more = (): HTMLElement => within('.cms-toolbar-tabs__tools [data-test="cms-toolbar-row-more"]')[0];
     const menu = (): HTMLElement | null => document.querySelector<HTMLElement>('[data-test="cms-toolbar-row-menu"]');
 
-    it('draws one row inside the screen, and every other tool in the menu at its end', async () => {
+    it('has its tabs as a switch at the bottom, and one row of tools a finger draws sideways', async () => {
         const fixture = await mount(360);
-        const toolbar = within('.cms-editor__toolbar')[0];
-        expect(toolbar.offsetHeight).toBeLessThan(56);
-        for (const button of shown(toolbar)) {
-            const box = button.getBoundingClientRect();
-            expect(box.width, 'a finger hits it').toBeGreaterThanOrEqual(40);
-            expect(box.right).toBeLessThanOrEqual(360);
+        expect(tabs()).toEqual(['Home', 'Insert']);
+        const [names, bar] = [within('.cms-toolbar-tabs__names')[0], within('.cms-editor__statusbar')[0]].map(e => e.getBoundingClientRect());
+        expect(names.top, 'under everything').toBeGreaterThanOrEqual(bar.bottom - 1);
+        expect(names.height).toBeGreaterThanOrEqual(40);
+        const seen = new Set<string>();
+        for (const name of ['home', 'insert']) {
+            await choose(fixture, name);
+            expect(tools().offsetHeight, name).toBeLessThan(56);
+            const row = tools().querySelector<HTMLElement>('.cms-toolbar-row')!;
+            expect(shown(tools()).length, 'none behind a menu').toBe(tools().querySelectorAll('.cms-editor__btn').length);
+            for (const button of shown(tools())) {
+                expect(button.getBoundingClientRect().width, 'a finger hits it').toBeGreaterThanOrEqual(40);
+                seen.add(button.getAttribute('aria-label') ?? button.title);
+            }
+            if (name === 'home') {
+                row.scrollLeft = 10_000;
+                const last = shown(tools()).at(-1)!.getBoundingClientRect();
+                expect(row.scrollLeft).toBeGreaterThan(0);
+                expect(last.right, 'the last one can be drawn into sight').toBeLessThanOrEqual(361);
+            }
         }
-        const inRow = shown(toolbar).map(b => b.getAttribute('aria-label') ?? '');
-        expect(inRow.slice(0, 5)).toEqual(['format:bold', 'format:italic', 'format:underline', 'Undo', 'Redo']);
+        expect([...seen].sort()).toEqual([...NODES.map(n => n.id), 'Undo', 'Redo', 'Clear font'].sort());
+    });
 
-        more().click();
+    it('hides the tools and shows them again, and the page stays where it is', async () => {
+        // More lines than the pane has room for: the desk has something to scroll.
+        const fixture = await mount(1100, '<p>One</p>'.repeat(60));
+        // The styles name the element `coolms-editor`; the host of a test is a div, and without them its desk is as high as the page and never scrolls.
+        (fixture.nativeElement as HTMLElement).style.cssText = 'display: flex; flex-direction: column; flex: 1; min-height: 0';
         await settle(fixture);
-        const panel = menu()!;
-        expect([...inRow, ...labels(panel)].filter(l => l !== 'Clear font').sort()).toEqual([...NODES.map(n => n.id), 'Undo', 'Redo'].sort());
-        expect(panel.querySelector('[aria-label="Font family"]')).not.toBeNull();
-        expect(panel.querySelector('.cms-editor__btn')!.getBoundingClientRect().width).toBeGreaterThanOrEqual(40);
-        const box = panel.getBoundingClientRect();
-        expect(box.left >= 0 && box.right <= window.innerWidth, `${box.left} to ${box.right}`).toBe(true);
-
-        panel.querySelector<HTMLElement>('.cms-editor__btn')!.click();
+        const editor = (fixture.componentInstance as unknown as { tiptap: Editor }).tiptap;
+        editor.commands.focus(1, { scrollIntoView: false });
         await settle(fixture);
-        expect(menu(), 'it stays for the next tool').not.toBeNull();
+        const text = (): number => within('.ProseMirror p')[0].getBoundingClientRect().top;
+        within('.cms-editor__scroll')[0].scrollTop = 60;
+        await settle(fixture);
+        expect(within('.cms-editor__scroll')[0].scrollTop, 'the subject: it is scrolled').toBe(60);
+        const before = text();
+        const fold = within('[data-test="cms-toolbar-tabs-fold"]')[0];
+        fold.click();
+        await settle(fixture);
+        expect(within('.cms-toolbar-tabs__tools')).toEqual([]);
+        expect(tabs(), 'the names stay').toEqual(['Home', 'Insert']);
+        expect(Math.abs(text() - before), 'hidden').toBeLessThanOrEqual(1);
+        await choose(fixture, 'insert');
+        expect(shown(tools()).map(b => b.getAttribute('aria-label'))).toEqual(['block:table', 'format:link', 'block:footnote']);
+        expect(Math.abs(text() - before), 'a press on a tab shows them').toBeLessThanOrEqual(1);
+        // At the very beginning there is nothing to scroll back by: the page rises by the row, and comes back with it.
+        const desk = within('.cms-editor__scroll')[0];
+        desk.scrollTop = 0;
+        await settle(fixture);
+        const first = text();
+        fold.click();
+        await settle(fixture);
+        expect(text(), 'the subject: it rose').toBeLessThan(first - 20);
+        fold.click();
+        await settle(fixture);
+        expect(Math.abs(text() - first), 'and stands where it stood').toBeLessThanOrEqual(1);
+        expect(desk.scrollTop).toBe(0);
     });
 
     it('a tool that opens something of its own closes the menu and hangs from its button', async () => {
-        const fixture = await mount(360);
+        // Wider than a phone, and too narrow for Home: the row has its menu.
+        const fixture = await mount(660);
         const anchors: unknown[] = [];
         vi.spyOn(TestBed.inject(EditorActionRegistry), 'dispatch').mockImplementation((_type, _params, ctx) => { anchors.push(ctx.anchor); return Promise.resolve(); });
-        const press = async (label: string): Promise<void> => {
-            menu()!.querySelector<HTMLElement>(`[aria-label="${label}"]`)!.click();
-            await settle(fixture);
-        };
         more().click();
         await settle(fixture);
-        await press('format:strike');
-        expect(menu()).not.toBeNull();
-        await press('block:table');
-        expect(menu()).toBeNull();
-        expect(anchors).toEqual([more(), more()]);
-        const bold = shown(within('.cms-editor__toolbar')[0])[0];
+        const inRow = shown(tools()).map(b => b.getAttribute('aria-label') ?? '');
+        expect(inRow.slice(0, 4), 'used most, last to leave').toEqual(['Undo', 'Redo', 'format:bold', 'format:italic']);
+        expect(labels(menu()!), 'the rare ones are first to leave').toEqual(expect.arrayContaining(['block:h1', 'block:h2', 'block:h3']));
+        menu()!.querySelector<HTMLElement>('[aria-label="block:h1"]')!.click();
+        await settle(fixture);
+        expect(menu(), 'it stays for the next tool').not.toBeNull();
+        expect(anchors).toEqual([more()]);
+        const bold = shown(tools()).find(b => b.getAttribute('aria-label') === 'format:bold')!;
         bold.click();
-        expect(anchors[2], 'in the row it hangs from itself').toBe(bold);
+        expect(anchors[1], 'in the row it hangs from itself').toBe(bold);
     });
 
-    it('a wide editor has one row too, a document\'s tools as in Word', async () => {
-        await mount(1100);
-        const toolbar = within('.cms-editor__toolbar')[0];
-        expect(toolbar.offsetHeight).toBeLessThan(56);
-        expect(shown(toolbar).slice(0, 4).map(b => b.getAttribute('aria-label'))).toEqual(['Undo', 'Redo', 'format:bold', 'format:italic']);
-        expect(new Set(labels(toolbar)).size).toBe(NODES.length + 3);
-        expect(within('.cms-editor__toolbar .cms-toolbar-row__entry:not([inert]) [aria-label="Font family"]').length).toBe(1);
+    it('a wide editor has one row on each tab, a document\'s tools as in Word', async () => {
+        const fixture = await mount(1100);
+        expect(tools().offsetHeight).toBeLessThan(56);
+        expect(within('.cms-toolbar-tabs__names')[0].getBoundingClientRect().bottom).toBeLessThanOrEqual(tools().getBoundingClientRect().top + 1);
+        expect(shown(tools()).slice(0, 4).map(b => b.getAttribute('aria-label'))).toEqual(['Undo', 'Redo', 'format:bold', 'format:italic']);
+        expect(within('.cms-toolbar-tabs__tools .cms-toolbar-row__entry:not([inert]) [aria-label="Font family"]').length).toBe(1);
+        const home = labels(tools());
+        await choose(fixture, 'insert');
+        expect(new Set([...home, ...labels(tools())]).size).toBe(NODES.length + 3);
     });
 
     it('takes a step back and again from the row, and offers neither where there is none', async () => {
@@ -200,7 +241,7 @@ describe('the document editor on a phone', () => {
     it('two fingers scale the sheet, the point between them stays there, and the toolbar keeps its size', async () => {
         const fixture = await mount(360);
         const scroller = within('.cms-editor__scroll')[0];
-        const toolbar = within('.cms-editor__toolbar')[0].getBoundingClientRect();
+        const toolbar = tools().getBoundingClientRect();
         const width = (): number => within('.cms-editor__sheets')[0]?.getBoundingClientRect().width ?? within('.ProseMirror')[0].getBoundingClientRect().width;
         const before = width();
         const top = scroller.getBoundingClientRect().top;
@@ -218,7 +259,7 @@ describe('the document editor on a phone', () => {
         await settle(fixture);
         expect(within('.cms-editor__mount')[0].style.transform).toBe('');
         expect(width() / before).toBeCloseTo(2, 1);
-        expect(within('.cms-editor__toolbar')[0].getBoundingClientRect().height).toBe(toolbar.height);
+        expect(tools().getBoundingClientRect().height).toBe(toolbar.height);
         const field = within('[data-test="cms-editor-statusbar-zoom"]')[0] as HTMLSelectElement;
         expect(Number.parseFloat(field.selectedOptions[0].textContent!) / 100).toBeCloseTo(before * 2 / (210 / 25.4 * 96), 1);
     });

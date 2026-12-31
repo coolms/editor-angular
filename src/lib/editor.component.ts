@@ -1,11 +1,11 @@
 import {
     AfterViewInit, ChangeDetectionStrategy, Component, ElementRef, Injector,
     OnDestroy, ViewChild, ViewEncapsulation, computed, effect, inject, input,
-    linkedSignal, model, output, signal, untracked, viewChild,
+    contentChildren, linkedSignal, model, output, signal, untracked, viewChild,
 } from '@angular/core';
 import { NgComponentOutlet, NgTemplateOutlet } from '@angular/common';
 import { HttpClient } from '@angular/common/http';
-import { Editor } from '@tiptap/core';
+import { Editor, type Extension } from '@tiptap/core';
 import { catchError, firstValueFrom, of } from 'rxjs';
 import type { Node as ProseMirrorNode } from '@tiptap/pm/model';
 import {
@@ -28,6 +28,7 @@ import { createNoteNumbers, noteMarksOf, noteNumbersKey, renumbered, type Docume
 import { SectionBreakNode } from './extensions/page-break/section-break-node';
 import { PageFieldNode } from './extensions/page-field/page-field-node';
 import { CmsParagraphFormatExtension } from './extensions/paragraph-format/paragraph-format-extension';
+import { paragraphSpacing } from './extensions/paragraph-format/paragraph-spacing';
 import { stylesById, type DocumentParagraphStyle } from './extensions/paragraph-format/style-look';
 import { styleEntriesOf } from './style-entries';
 import { CmsKeptFormat, CmsKeptRunFormat } from './extensions/kept-format/kept-format';
@@ -36,6 +37,7 @@ import { alignFromStyleAt, CmsTextAlignExtension } from './extensions/align/text
 // its richtext field, so a kit import here would close a cycle and neither
 // could be a package.
 import {
+    CmsToolbarTabComponent, CmsToolbarTabsComponent,
     CmsEditorStatusbarComponent, CmsLoaderComponent, CmsSidePanelComponent, CmsSidePanelPictureDirective, CmsToolbarEntryDirective,
     CmsToolbarRowComponent, FloatingMenus, SidePanelKeeper,
 } from '@coolms/core-angular';
@@ -48,9 +50,10 @@ import { createSlashMenu } from './extensions/slash-menu/slash-menu-extension';
 import type { SlashCommandItem } from './extensions/slash-menu/slash-menu-types';
 import { EditorActionRegistry } from './registry/editor-action-registry';
 import { ZOOM_MAX, ZOOM_MIN, fitZoomFor } from './fit-zoom';
+import { CmsEditorToolDirective } from './editor-tool.directive';
 import { createHeldText } from './extensions/held-text/held-text-extension';
 import { leftOut } from './left-out';
-import { NARROW_PX, toolbarEntries, type ToolbarEntry } from './toolbar-entries';
+import { documentTabs, NARROW_PX, toolbarEntries, type ToolbarEntry } from './toolbar-entries';
 import { EditorExtensionRegistry } from './registry/editor-extension-registry';
 import { linkAsRead } from './extensions/link/cms-link';
 import { uniqueByName } from './registry/unique-by-name';
@@ -202,7 +205,7 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
     // The loader keeps its OWN (emulated) encapsulation despite this component
     // turning encapsulation off -- its styles stay scoped to itself, which is
     // what lets it be dropped into surfaces that know nothing about each other.
-    imports: [CmsEditorStatusbarComponent, CmsLoaderComponent, CmsSidePanelComponent, CmsSidePanelPictureDirective, CmsToolbarEntryDirective, CmsToolbarRowComponent, NgComponentOutlet, NgTemplateOutlet],
+    imports: [CmsEditorStatusbarComponent, CmsLoaderComponent, CmsSidePanelComponent, CmsSidePanelPictureDirective, CmsToolbarEntryDirective, CmsToolbarRowComponent, CmsToolbarTabComponent, CmsToolbarTabsComponent, NgComponentOutlet, NgTemplateOutlet],
     changeDetection: ChangeDetectionStrategy.OnPush,
     /**
      * `ViewEncapsulation.None` is required: the editor renders content via
@@ -221,6 +224,121 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
     host: { '[class.cms-editor--paged]': 'paged()', '[class.cms-editor--read-only]': 'fixed()', '[class.cms-editor--narrow]': 'narrow()' },
     template: `
         <div class="cms-editor">
+            <!-- One tool, wherever it stands: on a tab, in a row, or in the row's "..." menu. -->
+            <ng-template #oneTool let-entry>
+                @switch (entry.kind) {
+                    @case ('node') {
+                        <button type="button"
+                                class="cms-editor__btn"
+                                [class.cms-editor__btn--active]="isActive(entry.node)" [class.cms-editor__btn--words]="entry.words"
+                                [disabled]="sourceMode() && entry.node.id !== 'meta:source'"
+                                [attr.aria-pressed]="knowsState(entry.node) ? isActive(entry.node) : null"
+                                [title]="tooltip(entry.node)"
+                                [attr.aria-label]="translateLabel(entry.node.label)"
+                                (click)="dispatch(entry.node, $event)">
+                            <i [class]="'bi ' + entry.node.icon"></i>@if (entry.words) {<span class="cms-editor__word">{{ entry.words === true ? translateLabel(entry.node.label) : entry.words }}</span>}
+                        </button>
+                    }
+                    @case ('line') {
+                        <span class="cms-editor__line" title="Line spacing">
+                            <i class="bi bi-distribute-vertical" aria-hidden="true"></i>
+                            <select class="cms-editor__font" aria-label="Line spacing" data-test="cms-editor-line-spacing" [disabled]="sourceMode()"
+                                    (change)="setLineSpacing(entry.nodes, $any($event.target).value)">
+                                @if (otherLineSpacing(entry.nodes); as other) { <option value="" selected>{{ other }}</option> }
+                                @for (node of entry.nodes; track node.id) {
+                                    <option [value]="node.id" [selected]="isLineSpacing(node)">{{ translateLabel(node.label) }}</option>
+                                }
+                            </select>
+                        </span>
+                    }
+                    @case ('undo') {
+                        <button type="button" class="cms-editor__btn" title="Undo" aria-label="Undo" data-test="cms-editor-undo"
+                                [disabled]="!canStep('undo')" (click)="step('undo')">
+                            <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
+                        </button>
+                    }
+                    @case ('redo') {
+                        <button type="button" class="cms-editor__btn" title="Redo" aria-label="Redo" data-test="cms-editor-redo"
+                                [disabled]="!canStep('redo')" (click)="step('redo')">
+                            <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
+                        </button>
+                    }
+                    @case ('style') {
+                        <select class="cms-editor__font" aria-label="Paragraph style" data-test="cms-editor-paragraph-style"
+                                (change)="setParagraphStyle($any($event.target).value)">
+                            @if (!defaultParagraphStyle()) {
+                                <option value="" [selected]="!paragraphStyle()">No style of its own</option>
+                            }
+                            @if (paragraphStyle() && !hasParagraphStyle(paragraphStyle())) {
+                                <option [value]="paragraphStyle()" selected>{{ paragraphStyle() }}</option>
+                            }
+                            @for (style of paragraphStyles(); track style.id) {
+                                <option [value]="style.id" [selected]="paragraphStyle() === style.id">{{ style.name }}</option>
+                            }
+                        </select>
+                    }
+                    @case ('styles') {
+                        <button type="button" class="cms-editor__btn cms-editor__btn--words" title="Styles" aria-label="Styles" data-test="cms-editor-styles"
+                                [class.cms-editor__btn--active]="stylePanel().open" [attr.aria-pressed]="stylePanel().open"
+                                (click)="side.toggle($event)">
+                            <i class="bi bi-fonts" aria-hidden="true"></i><span class="cms-editor__word">Styles</span>
+                        </button>
+                    }
+                    @case ('family') {
+                        <select class="cms-editor__font"
+                                aria-label="Font family"
+                                [class.cms-editor__inherited]="fontFamilyInherited()"
+                                (change)="setFontFamily($any($event.target).value)">
+                            @if (!documentDefaults()) {
+                                <option value="" [selected]="!fontFamily()">Default</option>
+                            }
+                            @if (fontFamily() && !fontFamilies().includes(fontFamily())) {
+                                <option [value]="fontFamily()" selected>{{ fontFamily() }}</option>
+                            }
+                            @for (family of fontFamilies(); track family) {
+                                <option [value]="family" [selected]="fontFamily() === family">{{ family }}</option>
+                            }
+                        </select>
+                    }
+                    @case ('size') {
+                        <input class="cms-editor__fontsize"
+                               [class.cms-editor__inherited]="fontSizeInherited()"
+                               type="number" min="1" max="409" step="0.5"
+                               placeholder="pt"
+                               aria-label="Font size in points"
+                               [value]="fontSize()"
+                               (change)="setFontSize($any($event.target).value)" />
+                    }
+                    @case ('ink') {
+                        <input class="cms-editor__fontcolor"
+                               [class.cms-editor__inherited]="fontColorInherited()"
+                               type="color"
+                               title="Text colour"
+                               aria-label="Text colour"
+                               [value]="fontColor() || '#000000'"
+                               (change)="setFontColor($any($event.target).value)" />
+                    }
+                    @case ('highlight') {
+                        <input class="cms-editor__fontcolor cms-editor__highlight"
+                               type="color"
+                               title="Highlight"
+                               aria-label="Highlight colour"
+                               [value]="fontHighlight() || '#ffff00'"
+                               (change)="setFontHighlight($any($event.target).value)" />
+                    }
+                    @case ('clear') {
+                        <!-- A colour input cannot report "none", so removing a
+                             font or a highlight needs its own control. -->
+                        <button type="button"
+                                class="cms-editor__btn"
+                                title="Clear font"
+                                (click)="clearFont()">
+                            <i class="bi bi-eraser"></i>
+                        </button>
+                    }
+                }
+            </ng-template>
+
             @if (heldBack(); as why) {
                 <div class="cms-editor__held" role="status" data-test="cms-editor-held">
                     <i class="bi bi-lock" aria-hidden="true"></i>
@@ -230,112 +348,31 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
                     }
                 </div>
             }
-            <!-- One row, never two: what it has no room for opens from "..." at its end, the same tool either way. -->
-            <cms-toolbar-row class="cms-editor__toolbar" label="Formatting" moreLabel="More formatting">
-                @for (entry of toolbar(); track entry.key) {
-                    <ng-template [cmsToolbarEntry]="entry.group">
-                        @switch (entry.kind) {
-                            @case ('node') {
-                                <button type="button"
-                                        class="cms-editor__btn"
-                                        [class.cms-editor__btn--active]="isActive(entry.node)"
-                                        [attr.aria-pressed]="entry.node.stateKeys.length > 0 ? isActive(entry.node) : null"
-                                        [disabled]="sourceMode() && entry.node.id !== 'meta:source'"
-                                        [title]="tooltip(entry.node)"
-                                        [attr.aria-label]="translateLabel(entry.node.label)"
-                                        (click)="dispatch(entry.node, $event)">
-                                    <i [class]="'bi ' + entry.node.icon"></i>
-                                </button>
+            <!-- A document's tools stand on tabs, as in Word; those of a table and of a picture come on a tab of their own while
+                 the caret is in one. A message has few tools, and they are one row. What a row has no room for opens from "..."
+                 at its end, the same tool either way. -->
+            @if (!fixed() && tabbed()) {
+                <cms-toolbar-tabs label="Document tools" moreLabel="More tools" [(chosen)]="tab" [(folded)]="toolsHidden">
+                    @for (tab of tabs(); track tab.name) {
+                        <cms-toolbar-tab [name]="tab.name" [label]="tab.label" [leaves]="tab.leaves">
+                            @for (entry of tab.entries; track entry.key) {
+                                <ng-template [cmsToolbarEntry]="entry.group" [cmsToolbarEntryLabel]="entry.kind === 'node' ? '' : entry.says"><ng-container [ngTemplateOutlet]="oneTool" [ngTemplateOutletContext]="{ $implicit: entry }" /></ng-template>
                             }
-                            @case ('undo') {
-                                <button type="button" class="cms-editor__btn" title="Undo" aria-label="Undo" data-test="cms-editor-undo"
-                                        [disabled]="!canStep('undo')" (click)="step('undo')">
-                                    <i class="bi bi-arrow-counterclockwise" aria-hidden="true"></i>
-                                </button>
+                            @for (tool of tab.owners; track tool) {
+                                <ng-template cmsToolbarEntry="owner"><ng-container [ngTemplateOutlet]="tool.template" /></ng-template>
                             }
-                            @case ('redo') {
-                                <button type="button" class="cms-editor__btn" title="Redo" aria-label="Redo" data-test="cms-editor-redo"
-                                        [disabled]="!canStep('redo')" (click)="step('redo')">
-                                    <i class="bi bi-arrow-clockwise" aria-hidden="true"></i>
-                                </button>
-                            }
-                            @case ('style') {
-                                <select class="cms-editor__font" aria-label="Paragraph style" data-test="cms-editor-paragraph-style"
-                                        (change)="setParagraphStyle($any($event.target).value)">
-                                    @if (!defaultParagraphStyle()) {
-                                        <option value="" [selected]="!paragraphStyle()">No style of its own</option>
-                                    }
-                                    @if (paragraphStyle() && !hasParagraphStyle(paragraphStyle())) {
-                                        <option [value]="paragraphStyle()" selected>{{ paragraphStyle() }}</option>
-                                    }
-                                    @for (style of paragraphStyles(); track style.id) {
-                                        <option [value]="style.id" [selected]="paragraphStyle() === style.id">{{ style.name }}</option>
-                                    }
-                                </select>
-                            }
-                            @case ('styles') {
-                                <button type="button" class="cms-editor__btn" title="Styles" aria-label="Styles" data-test="cms-editor-styles"
-                                        [class.cms-editor__btn--active]="stylePanel().open" [attr.aria-pressed]="stylePanel().open"
-                                        (click)="side.toggle($event)">
-                                    <i class="bi bi-fonts" aria-hidden="true"></i>
-                                </button>
-                            }
-                            @case ('family') {
-                                <select class="cms-editor__font"
-                                        aria-label="Font family"
-                                        [class.cms-editor__inherited]="fontFamilyInherited()"
-                                        (change)="setFontFamily($any($event.target).value)">
-                                    @if (!documentDefaults()) {
-                                        <option value="" [selected]="!fontFamily()">Default</option>
-                                    }
-                                    @if (fontFamily() && !fontFamilies().includes(fontFamily())) {
-                                        <option [value]="fontFamily()" selected>{{ fontFamily() }}</option>
-                                    }
-                                    @for (family of fontFamilies(); track family) {
-                                        <option [value]="family" [selected]="fontFamily() === family">{{ family }}</option>
-                                    }
-                                </select>
-                            }
-                            @case ('size') {
-                                <input class="cms-editor__fontsize"
-                                       [class.cms-editor__inherited]="fontSizeInherited()"
-                                       type="number" min="1" max="409" step="0.5"
-                                       placeholder="pt"
-                                       aria-label="Font size in points"
-                                       [value]="fontSize()"
-                                       (change)="setFontSize($any($event.target).value)" />
-                            }
-                            @case ('ink') {
-                                <input class="cms-editor__fontcolor"
-                                       [class.cms-editor__inherited]="fontColorInherited()"
-                                       type="color"
-                                       title="Text colour"
-                                       aria-label="Text colour"
-                                       [value]="fontColor() || '#000000'"
-                                       (change)="setFontColor($any($event.target).value)" />
-                            }
-                            @case ('highlight') {
-                                <input class="cms-editor__fontcolor cms-editor__highlight"
-                                       type="color"
-                                       title="Highlight"
-                                       aria-label="Highlight colour"
-                                       [value]="fontHighlight() || '#ffff00'"
-                                       (change)="setFontHighlight($any($event.target).value)" />
-                            }
-                            @case ('clear') {
-                                <!-- A colour input cannot report "none", so removing a
-                                     font or a highlight needs its own control. -->
-                                <button type="button"
-                                        class="cms-editor__btn"
-                                        title="Clear font"
-                                        (click)="clearFont()">
-                                    <i class="bi bi-eraser"></i>
-                                </button>
-                            }
-                        }
-                    </ng-template>
-                }
-            </cms-toolbar-row>
+                        </cms-toolbar-tab>
+                    }
+                    @if (tableRow(); as row) { <cms-toolbar-tab name="table" label="Table" contextual [tools]="tableMenu" [toolsInjector]="row" /> }
+                    @if (pictureRow(); as row) { <cms-toolbar-tab name="picture" label="Picture" contextual [tools]="pictureTools" [toolsInjector]="row" /> }
+                </cms-toolbar-tabs>
+            } @else {
+                <cms-toolbar-row class="cms-editor__toolbar" label="Formatting" moreLabel="More formatting">
+                    @for (entry of toolbar(); track entry.key) {
+                        <ng-template [cmsToolbarEntry]="entry.group" [cmsToolbarEntryLabel]="entry.kind === 'node' ? '' : entry.says"><ng-container [ngTemplateOutlet]="oneTool" [ngTemplateOutletContext]="{ $implicit: entry }" /></ng-template>
+                    }
+                </cms-toolbar-row>
+            }
 
             <!-- The styles of the file beside the page, each with a sample of it: a press gives it to the paragraph the caret is
                  in. What tools a table or a picture brings stands over the page alone, so the panel does not move for them. -->
@@ -348,18 +385,16 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
                       [style.font-weight]="style.look?.bold ? 700 : 400" [style.font-style]="style.look?.italic ? 'italic' : 'normal'"
                       [style.color]="style.look?.color">{{ mode === 'tiles' ? 'AaBb' : 'Aa' }}</span>
             </ng-template>
-            <!-- The table tools, while the caret is in a table: a row under the
-                 toolbar, inside the editor, so it neither covers the toolbar nor
-                 scrolls away with the page. -->
-            @if (tableRow(); as row) {
+            <!-- The table tools of an editor without tabs, while the caret is in a
+                 table: a row under the toolbar, inside the editor, so it neither
+                 covers the toolbar nor scrolls away with the page. A selected
+                 picture brings its own in the same way: a footnote has no tabs. -->
+            @if (!tabbed() && tableRow(); as row) {
                 <div class="cms-editor__table-row">
                     <ng-container *ngComponentOutlet="tableMenu; injector: row" />
                 </div>
             }
-
-            <!-- The picture tools, while a picture is selected: the same row as the table's, so a picture's tools are there
-                 only when there is a picture. -->
-            @if (pictureRow(); as row) {
+            @if (!tabbed() && pictureRow(); as row) {
                 <div class="cms-editor__table-row" data-test="picture-tools">
                     <ng-container *ngComponentOutlet="pictureTools; injector: row" />
                 </div>
@@ -489,10 +524,19 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
         /* A finger's size: on a narrow screen, and in the menu of what the row has no room for. Three classes deep, or the
            tables' and pictures' own sizes, which are added later, win. */
         .cms-editor--narrow .cms-editor__toolbar { padding: 0 4px; }
-        .cms-editor--narrow :is(.cms-editor__toolbar, .cms-editor__table-row) :is(.cms-editor__btn, .cms-editor__fontcolor, .tbm__btn, .pt__btn),
+        .cms-editor--narrow :is(.cms-editor__toolbar, .cms-editor__table-row, .cms-toolbar-tabs__tools) :is(.cms-editor__btn, .cms-editor__fontcolor, .tbm__btn, .pt__btn),
         .cms-toolbar-row__menu .cms-toolbar-row__menu-entry :is(.cms-editor__btn, .cms-editor__fontcolor, .tbm__btn, .pt__btn) { width: 40px; height: 40px; font-size: 1.0625rem; }
-        .cms-editor--narrow .cms-editor__toolbar :is(.cms-editor__font, .cms-editor__fontsize),
+        /* In the menu a tool says its name beside its picture. */
+        .cms-toolbar-row__menu .cms-toolbar-row__menu-entry :is(.cms-editor__btn, .tbm__btn, .pt__btn) { width: auto; min-width: 40px; padding: 0 8px; gap: 8px; }
+        .cms-toolbar-row__menu .cms-toolbar-row__menu-entry :is(.cms-editor__btn:not(.cms-editor__btn--words), .tbm__btn:not(.tbm__btn--words), .pt__btn)::after { content: attr(title); font-size: .875rem; white-space: nowrap; }
+        .cms-editor--narrow :is(.cms-editor__toolbar, .cms-toolbar-tabs__tools) :is(.cms-editor__font, .cms-editor__fontsize),
         .cms-toolbar-row__menu :is(.cms-editor__font, .cms-editor__fontsize) { height: 40px; font-size: 1rem; }
+        /* With the larger letters 10.5 needs the room it had: a browser keeps some for the arrows of a number field. */
+        .cms-editor--narrow :is(.cms-editor__toolbar, .cms-toolbar-tabs__tools) .cms-editor__fontsize,
+        .cms-toolbar-row__menu .cms-editor__fontsize { width: 3.75rem; }
+        /* Smaller letters in a box make an iPhone enlarge the whole page when it is pressed. */
+        .cms-editor--narrow :is(.cms-editor__table-row, .cms-toolbar-tabs__tools) :is(.tbm__select, .tbm__number, .pt__number, .pt__text),
+        .cms-toolbar-row__menu .cms-toolbar-row__menu-entry :is(.tbm__select, .tbm__number, .pt__number, .pt__text) { height: 40px; font-size: 1rem; }
         /* The table tools while the caret is in a table: the toolbar's second row, held above the scroller. */
         .cms-editor__table-row {
             flex: 0 0 auto;
@@ -509,8 +553,11 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
             border: 1px solid var(--cms-border);
             border-radius: var(--cms-radius-sm);
         }
-        .cms-editor__font { max-width: 8rem; }
-        .cms-editor__fontsize { width: 3.75rem; }
+        /* A name longer than the field ends in dots, not under the arrow. */
+        .cms-editor__font { max-width: 8rem; text-overflow: ellipsis; }
+        .cms-editor__line { display: inline-flex; align-items: center; gap: 4px; color: var(--cms-text-secondary); }
+        .cms-editor__line .cms-editor__font { max-width: 5.5rem; }
+        .cms-editor__fontsize { width: 3.25rem; }
         /* A value the run inherits rather than sets: shown, lighter. */
         .cms-editor__inherited { color: var(--cms-text-muted); }
         /* Stripped back to the swatch: a colour input paints its own chrome in
@@ -538,6 +585,8 @@ export function pageMarginsOf(geometry: PageGeometry): PageMargins {
             font-size: .875rem;
             transition: background .1s, color .1s, border-color .1s;
         }
+        .cms-editor__btn--words, .cms-editor--narrow :is(.cms-editor__table-row, .cms-toolbar-tabs__tools) :is(.cms-editor__btn--words, .tbm__btn--words) { width: auto; padding: 0 6px; gap: 6px; font-size: .8125rem; white-space: nowrap; }
+        .cms-toolbar-row__menu .cms-editor__word { font-size: .875rem; }
         .cms-editor__btn:hover:not(:disabled) {
             background: var(--cms-border-light);
             color: var(--cms-text);
@@ -1729,6 +1778,12 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
      */
     readonly holdsBackLosses = input<boolean | null>(null);
 
+    /**
+     * The one unit whose rules turn what is typed into formatting, in place of the rules of every other unit: a message's
+     * field, where one asterisk is bold and a list begins on any line. Read as the editor opens; null leaves each unit its own.
+     */
+    readonly typingRules = input<Extension | null>(null);
+
     /** What the text would lose by a save from here, as it was taken in last; null when that could not be found out. */
     private readonly lost = signal<readonly string[] | null>([]);
 
@@ -1905,11 +1960,25 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
     /** Drawn narrow, as on a phone: its tools are a finger's size. */
     readonly narrow = computed<boolean>(() => this.width() > 0 && this.width() < NARROW_PX);
 
-    /** The profile's buttons and the editor's own tools, in one order; the row draws as many as it has room for. */
+    /** What the editor's owner puts on the tabs. */
+    private readonly ownersTools = contentChildren(CmsEditorToolDirective);
+
+    /** Whether the tools stand on tabs: over a document, and wherever the owner puts a tool of its own on one. */
+    protected readonly tabbed = computed<boolean>(() => this.paged() || this.ownersTools().length > 0);
+
+    /** The tabs over a document, each with its tools; one that has none is left out. */
+    protected readonly tabs = computed(() =>
+        documentTabs(this.profileSlice()?.contributors ?? [], { own: this.offersFonts(), styles: this.paragraphStyles().length > 0 })
+            .map((tab) => ({ ...tab, owners: this.ownersTools().filter((tool) => tool.tab() === tab.name) }))
+            .filter((tab) => tab.entries.length > 0 || tab.owners.length > 0));
+
+    /** The tab a person chose last, and whether the tools under the tabs are hidden. */
+    protected readonly tab = signal<string | null>(null);
+    protected readonly toolsHidden = signal(false);
+
+    /** The profile's buttons of an editor without tabs, in one order; the row draws as many as it has room for. */
     readonly toolbar = computed<ReadonlyArray<ToolbarEntry>>(() => toolbarEntries({
         nodes: this.profileSlice()?.contributors ?? [],
-        document: this.offersFonts(),
-        styles: this.paragraphStyles().length > 0,
         width: this.width(),
     }));
 
@@ -2121,12 +2190,20 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
                 this.pressing = false;
                 this.stateTick.update((t: number) => t + 1);
             };
-            const rowsAbove = (): number => [...scroller.parentElement?.querySelectorAll<HTMLElement>('.cms-editor__table-row') ?? []].reduce((sum, row) => sum + row.offsetHeight, 0);
+            const rowsAbove = (): number => [...scroller.closest('.cms-editor')?.querySelectorAll<HTMLElement>('.cms-editor__table-row, .cms-toolbar-tabs__tools') ?? []].reduce((sum, row) => sum + row.offsetHeight, 0);
             let above = rowsAbove();
+            // At the beginning of a document there is nothing to scroll back by: what was short is taken off when the
+            // rows return, unless the person has scrolled meanwhile, and the page stands where it stood.
+            let short = 0, left = 0;
             const moved = new ResizeObserver(() => {
                 const by = rowsAbove() - above;
+                if (by === 0) return;
                 above += by;
-                if (by !== 0 && scroller.contains(document.activeElement)) scroller.scrollTop += by;
+                const held = scroller.scrollTop > 0 || scroller.contains(document.activeElement);
+                const to = held ? scroller.scrollTop + by + (scroller.scrollTop === left ? short : 0) : scroller.scrollTop;
+                if (held) scroller.scrollTop = to;
+                left = scroller.scrollTop;
+                short = Math.min(0, to);
             });
             moved.observe(scroller);
             scroller.addEventListener('pointerdown', press, true);
@@ -3335,6 +3412,37 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         return this.defaultParagraphStyle();
     }
 
+    /** The line spacing of the paragraph the caret is in, as the page draws it: single where nothing states one. */
+    private lineAtCaret(): { readonly value: number; readonly rule: 'auto' | 'exact' | 'atLeast' } {
+        this.stateTick();
+        const $from = this.tiptap?.state.selection.$from;
+        for (let depth = $from?.depth ?? 0; depth > 0; depth--) {
+            const line = $from!.node(depth).isTextblock ? paragraphSpacing($from!.node(depth))?.line : undefined;
+            if (line !== undefined) return line;
+        }
+
+        return { value: 240, rule: 'auto' };
+    }
+
+    protected isLineSpacing(node: EditorToolbarNodeManifest): boolean {
+        const { value, rule } = this.lineAtCaret();
+
+        return rule === 'auto' && node.actionParams['lineSpacing'] === value;
+    }
+
+    /** A line spacing of the file that the list does not offer: so many lines, or a height in points; '' for one it offers. */
+    protected otherLineSpacing(nodes: readonly EditorToolbarNodeManifest[]): string {
+        if (nodes.some((node) => this.isLineSpacing(node))) return '';
+        const { value, rule } = this.lineAtCaret();
+
+        return rule === 'auto' ? String(Math.round(value / 2.4) / 100) : `${rule === 'atLeast' ? 'At least ' : ''}${value / 20} pt`;
+    }
+
+    protected setLineSpacing(nodes: readonly EditorToolbarNodeManifest[], id: string): void {
+        const node = nodes.find((one) => one.id === id);
+        if (node !== undefined) this.dispatch(node);
+    }
+
     protected hasParagraphStyle(id: string): boolean {
         return this.paragraphStyles().some(style => style.id === id);
     }
@@ -3460,11 +3568,16 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         return height > 0 ? height * 0.75 : null;
     }
 
+    /** Whether a tool is on or off at the caret. A table is put in, not switched on: marked, its button would say that a press takes the table away. */
+    protected knowsState(node: EditorToolbarNodeManifest): boolean {
+        return node.stateKeys.length > 0 && node.id !== 'block:table';
+    }
+
     isActive(node: EditorToolbarNodeManifest): boolean {
         // Touch the tick so the template re-evaluates on selection updates.
         this.stateTick();
         const editor = this.tiptap;
-        if (!editor) return false;
+        if (!editor || !this.knowsState(node)) return false;
         for (const key of node.stateKeys) {
             // `[attr=value]` -- an ATTRIBUTE with no node type, for a global
             // attribute that can sit on several (alignment is on paragraphs and
@@ -3506,7 +3619,7 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
             this.floating.claim(closed);
             this.floating.release(closed);
         }
-        this.dispatchAction(node, inMenu ? this.host.nativeElement.querySelector<HTMLElement>('.cms-editor__toolbar [data-test="cms-toolbar-row-more"]') : pressed);
+        this.dispatchAction(node, inMenu ? this.host.nativeElement.querySelector<HTMLElement>(':is(.cms-editor__toolbar, .cms-toolbar-tabs__tools) [data-test="cms-toolbar-row-more"]') : pressed);
     }
 
     /**
@@ -3694,12 +3807,14 @@ export class CoolmsEditorComponent implements AfterViewInit, OnDestroy {
         if (!compares) this.lost.set([]);
         proven = !compares;
 
+        const typing = untracked(() => this.typingRules());
         this.tiptap = new Editor({
             element:    host,
             // Profile units first, then the always-on ones, one unit per name
             // with the first of a name kept: a unit the profile configured is
             // never replaced by an always-on default of the same name.
-            extensions: uniqueByName([...(compares ? tiptapUnits.map(linkAsRead) : tiptapUnits), ...uxUnits]),
+            extensions: uniqueByName([...(compares ? tiptapUnits.map(linkAsRead) : tiptapUnits), ...uxUnits, ...(typing === null ? [] : [typing])]),
+            enableInputRules: typing === null || [typing.name],
             content:    initialContent,
             // A document's spaces are its own: several in a row, one at the end. A page is read as HTML reads it.
             parseOptions: { preserveWhitespace: this.preserveDocumentFormatting() },
