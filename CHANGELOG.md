@@ -11,6 +11,8 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+## 2.0.0-alpha.11 (2026-12-31)
+
 - **The tools of a document stand on tabs**: Home, Insert, Layout and View, one row of tools under their names. The tools of
   a table and of a picture come on a tab of their own, marked by its colour, while the caret is in one; it does not take the
   place of the tab in use, so the page stays where it is, and when it goes the tab before is shown again. The row can be hidden.
