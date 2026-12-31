@@ -175,15 +175,35 @@ describe('the table tools are a row under the toolbar', () => {
         const inRow = toolsIn(row(fixture)!, '.cms-toolbar-row__entry:not([inert])');
         const all = TABLE_MENU_GROUPS.flatMap(g => g.buttons.map(b => b.label));
         expect(inRow.length).toBeGreaterThan(2);
-        expect([...inRow, ...toolsIn(menu, '.cms-toolbar-row__menu-entry')].filter(t => all.includes(t))).toEqual(all);
-        const last = menu.querySelector<HTMLElement>('[title="Delete table"]')!;
-        expect(Math.min(last.offsetWidth, last.offsetHeight), 'a finger hits it').toBeGreaterThanOrEqual(40);
-        last.click();
+        const inMenu = toolsIn(menu, '.cms-toolbar-row__menu-entry');
+        expect([...inRow, ...inMenu].filter(t => all.includes(t)).sort(), 'every tool, and each once').toEqual([...all].sort());
+        expect(inMenu, 'the rare ones leave first').toContain('Toggle header row');
+        expect(inRow.slice(0, 3)).toEqual(['Insert row above', 'Insert row below', 'Delete row']);
+        const rare = menu.querySelector<HTMLElement>('[title="Toggle header row"]')!;
+        expect(Math.min(rare.offsetWidth, rare.offsetHeight), 'a finger hits it').toBeGreaterThanOrEqual(40);
+        const headers = editor.getHTML().split('<th').length;
+        rare.click();
+        await settle();
+        expect(editor.getHTML().split('<th').length, 'it acts on the table').not.toBe(headers);
+        [row(fixture)!, menu].flatMap(root => [...root.querySelectorAll<HTMLElement>(':is(.cms-toolbar-row__entry:not([inert]), .cms-toolbar-row__menu-entry) [title="Delete table"]')])[0].click();
         await settle();
         expect(editor.getHTML()).not.toContain('<table');
         expect(row(fixture)).toBeNull();
         expect(document.querySelector('[data-test="cms-toolbar-row-menu"]'), 'the menu goes with the row').toBeNull();
         host.remove();
+    });
+
+    it('no two of them look alike, and the button that puts a table in is not marked as one that is on', async () => {
+        const looks = TABLE_MENU_GROUPS.flatMap(({ buttons }) => buttons.map(({ icon, words }) => `${icon} ${words ?? ''}`));
+        expect(new Set(looks).size).toBe(looks.length);
+        const { fixture, editor } = await mount();
+        caretIn(fixture, editor, 'cell');
+        const words = (title: string): string => row(fixture)!.querySelector<HTMLElement>(`[title="${title}"]`)!.textContent!.trim();
+        expect([words('Delete row'), words('Delete column'), words('Merge cells')]).toEqual(['Delete row', 'Delete column', '']);
+        const putsIn = fixture.nativeElement.querySelector('.cms-editor__btn:has(.table), .cms-editor__btn[aria-label="editor.block.table"]') as HTMLElement;
+        expect(editor.isActive('table'), 'the subject: the caret is in a table').toBe(true);
+        expect(putsIn.classList.contains('cms-editor__btn--active')).toBe(false);
+        expect(putsIn.hasAttribute('aria-pressed'), 'a screen reader calls it no switch').toBe(false);
     });
 
     it('shows no table tools in a read-only editor', async () => {
@@ -224,13 +244,14 @@ describe('a table in the hand', () => {
     };
     const editor = (): Editor => (fixture.componentInstance as unknown as { tiptap: Editor }).tiptap;
     const root = (): HTMLElement => editor().view.dom;
-    async function mount(html: string, { drawn = 1, document = true, readOnly = false } = {}): Promise<void> {
+    async function mount(html: string, { drawn = 1, document = true, readOnly = false, paper = false } = {}): Promise<void> {
         fixture = TestBed.createComponent(CoolmsEditorComponent);
         frame.appendChild(fixture.nativeElement as HTMLElement);
         // The styles name the element `coolms-editor`; the host of a test is a div, and without them nothing scrolls and what is drawn larger is cut off.
         (fixture.nativeElement as HTMLElement).style.cssText = 'display: flex; flex-direction: column; flex: 1; min-height: 0';
         fixture.componentRef.setInput('profile', 'document');
         fixture.componentRef.setInput('preserveDocumentFormatting', document);
+        if (paper) fixture.componentRef.setInput('pageGeometry', { width: '210mm', height: '297mm' });
         fixture.componentRef.setInput('readOnly', readOnly);
         fixture.componentInstance.content.set(html);
         fixture.detectChanges();
@@ -656,6 +677,39 @@ describe('a table in the hand', () => {
         root().parentElement!.style.flex = '0 0 300px';
         await settle();
         expect(handle().hidden, 'a mouse finds it again with its next move').toBe(true);
+    });
+
+    it('in a document: the Table tab comes beside the tab in use and the page stays; chosen, it goes with the table and the tab before is back', async () => {
+        await mount(FOUR, { paper: true });
+        const tabs = (): string[] => [...frame.querySelectorAll<HTMLElement>('[role="tab"]')].map((tab) => tab.textContent!.trim() + (tab.getAttribute('aria-selected') === 'true' ? '*' : ''));
+        const into = async (text: string): Promise<void> => {
+            let at = -1;
+            editor().state.doc.descendants((node, pos) => { if (at < 0 && node.isText && node.text === text) at = pos + 1; });
+            editor().chain().focus(at, { scrollIntoView: false }).run();
+            await settle();
+        };
+        await into('One');
+        expect(tabs()).toEqual(['Home*', 'Insert']);
+        const before = cell('a1').top;
+        await into('a1');
+        expect(tabs()).toEqual(['Home*', 'Insert', 'Table']);
+        expect(cell('a1').top, 'nothing moved under the mouse').toBe(before);
+        expect(frame.querySelector('.tbm'), 'its tools wait for a press').toBeNull();
+
+        frame.querySelector<HTMLElement>('[data-tab="table"]')!.click();
+        await settle();
+        expect(tabs()).toEqual(['Home', 'Insert', 'Table*']);
+        // One frame more: what is measured has to be what was painted, not what the last check of the editor has just written.
+        await new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
+        expect(Math.abs(cell('a1').top - before), 'chosen, its tools take no other height and the page stays').toBeLessThanOrEqual(1);
+        tool('Insert row below').click();
+        await settle();
+        expect(editor().getHTML().match(/<tr/g)).toHaveLength(5);
+
+        await into('One');
+        expect(tabs()).toEqual(['Home*', 'Insert']);
+        await into('a2');
+        expect(tabs(), 'where it was chosen, it is shown again').toEqual(['Home', 'Insert', 'Table*']);
     });
 
     it('leaves a table that is only read alone', async () => {

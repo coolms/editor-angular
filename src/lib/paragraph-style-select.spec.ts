@@ -26,6 +26,9 @@ describe("the document editor's paragraph styles", () => {
         ...BOLD, id: 'format:alignCenter', label: 'Centre', actionType: 'cmsTextAlign.set', actionParams: { align: 'center' },
         extensions: [], stateKeys: ['[align=center]'],
     };
+    const LINES = ([['1', 240, 'Single'], ['15', 360, '1.5'], ['2', 480, 'Double']] as const).map(([id, line, label]): EditorToolbarNodeManifest => ({
+        ...BOLD, id: `format:lineSpacing${id}`, label, actionType: 'paragraph.format', actionParams: { lineSpacing: line }, extensions: [],
+    }));
     let fixture: ComponentFixture<CoolmsEditorComponent>;
     let panel: SidePanelState;
 
@@ -34,7 +37,7 @@ describe("the document editor's paragraph styles", () => {
         TestBed.configureTestingModule({
             providers: [
                 provideHttpClient(), provideHttpClientTesting(), provideCoolmsEditor(),
-                { provide: EDITOR_MANIFEST_PROVIDER, useValue: { getProfile: () => ({ contributors: [BOLD, LIST, CENTRE], allowedWidgets: [] }) } },
+                { provide: EDITOR_MANIFEST_PROVIDER, useValue: { getProfile: () => ({ contributors: [BOLD, LIST, CENTRE, ...LINES], allowedWidgets: [] }) } },
                 { provide: SidePanelKeeper, useValue: { read: () => panel, keep: (_editor: string, state: SidePanelState) => { panel = state; } } },
             ],
         });
@@ -94,6 +97,24 @@ describe("the document editor's paragraph styles", () => {
         const [edge, a, b, c] = [...editor().view.dom.querySelectorAll('p')].map(p => p.getBoundingClientRect().right);
         expect(edge - a, 'the subject: the first level stands in').toBeGreaterThan(5);
         expect([(edge - b) / (edge - a), (edge - c) / (edge - a)].map(times => Math.round(times * 10) / 10)).toEqual([2, 3]);
+    });
+
+    it('says the line spacing at the caret in one list, a spacing of the file\'s own too, and gives the one chosen', async () => {
+        await mount([], null, '<p data-spacing="line:360:auto">a</p><p>b</p><p data-spacing="line:259:auto">c</p><p data-spacing="line:280:exact">d</p><p data-spacing="line:240:atLeast">e</p>');
+        const list = (): HTMLSelectElement => (fixture.nativeElement as HTMLElement).querySelector('[data-test=cms-editor-line-spacing]')!;
+        const says = (at: number): string => {
+            editor().commands.setTextSelection(at);
+            fixture.detectChanges();
+            return list().selectedOptions[0].textContent!.trim();
+        };
+        expect([1, 4, 7, 10, 13].map(says)).toEqual(['1.5', 'Single', '1.08', '14 pt', 'At least 12 pt']);
+        expect(list().options.length, 'what is not offered stands there too').toBe(4);
+        says(7);
+        list().value = 'format:lineSpacing2';
+        list().dispatchEvent(new Event('change'));
+        fixture.detectChanges();
+        expect([list().selectedOptions[0].textContent!.trim(), list().options.length]).toEqual(['Double', 3]);
+        expect(editor().getHTML()).toContain('<p data-spacing="line:480:auto">c</p>');
     });
 
     it('gives a line spacing to every selected cell and to no other', async () => {

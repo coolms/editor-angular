@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, InjectionToken, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, InjectionToken, inject, input } from '@angular/core';
 import { CmsToolbarEntryDirective, CmsToolbarRowComponent } from '@coolms/core-angular';
 import type { Editor } from '@tiptap/core';
 import { NodeSelection } from '@tiptap/pm/state';
@@ -26,7 +26,7 @@ export function selectedPicture(editor: Editor): { pos: number; attrs: Record<st
     changeDetection: ChangeDetectionStrategy.OnPush,
     template: `
         @if (picture(); as p) {
-            <cms-toolbar-row class="pt" label="Picture" moreLabel="More picture tools">
+            <cms-toolbar-row class="pt" label="Picture" moreLabel="More picture tools" [scrolls]="scrolls()">
                 <ng-template cmsToolbarEntry="size">
                     <label class="pt__label">Width
                         <input class="pt__number" type="number" min="1" step="1" aria-label="Picture width in points" data-test="picture-width"
@@ -51,15 +51,18 @@ export function selectedPicture(editor: Editor): { pos: number; attrs: Record<st
         }
     `,
     styles: [`
-        .pt__label { display: inline-flex; align-items: center; gap: 4px; font-size: .8125rem; color: var(--cms-text-body); }
+        .pt__label { display: inline-flex; align-items: center; gap: 4px; padding-right: 8px; font-size: .8125rem; color: var(--cms-text-body); }
         .pt__number { width: 4.5rem; } .pt__text { width: 12rem; }
-        .pt__number, .pt__text { height: 26px; border: 1px solid var(--cms-border); border-radius: var(--cms-radius, 6px); padding: 0 6px; font: inherit; }
+        .pt__number, .pt__text { height: 26px; border: 1px solid var(--cms-border); border-radius: var(--cms-radius, 6px); padding: 0 6px; font: inherit;
+                                background: var(--cms-input-bg); color: var(--cms-text); }
         .pt__btn { width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; background: transparent;
                    border: 1px solid transparent; border-radius: var(--cms-radius, 6px); cursor: pointer; color: var(--cms-text-body); }
         .pt__btn:hover { border-color: var(--cms-border); }
     `],
 })
 export class PictureToolsComponent {
+    /** On a phone the row is drawn sideways. */
+    readonly scrolls = input(false);
     private readonly editor = inject(PICTURE_TOOLS_DATA).editor;
 
     constructor() {

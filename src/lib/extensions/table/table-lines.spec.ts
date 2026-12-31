@@ -420,6 +420,9 @@ describe("a table from a file: its cells' lines, margins and spacing", () => {
             await settle();
             at((fixture.componentInstance as unknown as { tiptap: Editor }).tiptap);
             const root = fixture.nativeElement as HTMLElement;
+            // On a page the tools stand on tabs, and this one is on Insert.
+            root.querySelector<HTMLElement>('[data-tab="insert"]')?.click();
+            await settle();
             const button = [...root.querySelectorAll<HTMLButtonElement>('button')].find((b) => (b.getAttribute('aria-label') ?? b.title) === 'Table');
             expect(button, 'the button').toBeDefined();
             button!.click();

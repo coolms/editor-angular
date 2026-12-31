@@ -1,4 +1,4 @@
-import { ChangeDetectionStrategy, Component, InjectionToken, inject } from '@angular/core';
+import { ChangeDetectionStrategy, Component, InjectionToken, inject, input } from '@angular/core';
 import { CmsToolbarEntryDirective, CmsToolbarRowComponent } from '@coolms/core-angular';
 import type { Editor } from '@tiptap/core';
 import {
@@ -36,13 +36,13 @@ export const TABLE_BUBBLE_MENU_DATA = new InjectionToken<TableBubbleMenuData>('T
     imports: [CmsToolbarEntryDirective, CmsToolbarRowComponent],
     changeDetection: ChangeDetectionStrategy.OnPush,
     template: `
-        <cms-toolbar-row class="tbm" label="Table" moreLabel="More table tools">
+        <cms-toolbar-row class="tbm" label="Table" moreLabel="More table tools" [leaves]="leaves" [scrolls]="scrolls()">
             @for (tool of tools; track tool.btn.command) {
                 <ng-template [cmsToolbarEntry]="tool.group">
-                    <button type="button" class="tbm__btn"
+                    <button type="button" class="tbm__btn" [class.tbm__btn--words]="tool.btn.words"
                             [title]="tool.btn.label" [attr.aria-label]="tool.btn.label"
                             (click)="run(tool.btn)">
-                        <i [class]="'bi ' + tool.btn.icon"></i>
+                        <i [class]="'bi ' + tool.btn.icon"></i>@if (tool.btn.words; as words) {<span class="cms-editor__word">{{ words }}</span>}
                     </button>
                 </ng-template>
             }
@@ -123,6 +123,7 @@ export const TABLE_BUBBLE_MENU_DATA = new InjectionToken<TableBubbleMenuData>('T
             font-size: .9rem;
             line-height: 1;
         }
+        .tbm__btn--words { width: auto; padding: 0 6px; gap: 6px; font-size: .8125rem; white-space: nowrap; }
         .tbm__btn:hover {
             background: color-mix(in srgb, var(--cms-accent) 12%, transparent);
             border-color: color-mix(in srgb, var(--cms-accent) 50%, transparent);
@@ -151,6 +152,10 @@ export const TABLE_BUBBLE_MENU_DATA = new InjectionToken<TableBubbleMenuData>('T
 })
 export class TableBubbleMenuComponent {
     private readonly data = inject(TABLE_BUBBLE_MENU_DATA);
+    /** On a phone the row is drawn sideways. */
+    readonly scrolls = input(false);
+    /** What leaves a row without room, the rare first; adding and deleting rows and columns stays longest. */
+    protected readonly leaves = ['height', 'align', 'cells', 'shading', 'borders', 'table'];
     protected readonly tools = TABLE_MENU_GROUPS.flatMap(({ key, buttons }) => buttons.map((btn) => ({ group: key, btn })));
 
     /** Whether a document is edited here (its paragraph format is kept): only then do cells keep borders and fill. */

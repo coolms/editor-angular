@@ -7,6 +7,7 @@
  * changes -- the public surface stays the same.
  */
 export { CoolmsEditorComponent } from './lib/editor.component';
+export { CmsEditorToolDirective } from './lib/editor-tool.directive';
 export type { PageGeometry, PageMargins } from './lib/editor.component';
 export type { PlaceInText } from './lib/pagination/place-in-text';
 export { FOOTNOTE_ATTRIBUTE } from './lib/extensions/footnote/footnote-reference-node';

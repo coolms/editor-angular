@@ -7,7 +7,7 @@ import { CoolmsEditorComponent } from '../../editor.component';
 import { EDITOR_MANIFEST_PROVIDER, type EditorToolbarNodeManifest } from '../../editor.types';
 import { provideCoolmsEditor } from '../../providers/provide-coolms-editor';
 
-/** A selected picture has its own tools under the toolbar; nothing else does. */
+/** A selected picture has its own tools: on a tab of their own over a page, under the toolbar where there are no tabs; nothing else does. */
 describe("a picture's own tools", () => {
     const BOLD: EditorToolbarNodeManifest = {
         id: 'format:bold', group: 'format', priority: 10, icon: 'bi-type-bold', label: 'Bold', actionType: 'tiptap.toggleMark',
@@ -76,6 +76,38 @@ describe("a picture's own tools", () => {
             said.push(['picture-width', 'picture-height', 'picture-alt'].map((name) => q(name)!.value));
         }
         expect(said).toEqual([['200', '100', 'A map'], ['90', '60', 'A chart']]);
+    });
+
+    it('over a page they stand on a tab that comes with the picture, wait for a press, and stay for the next picture', async () => {
+        fixture = TestBed.createComponent(CoolmsEditorComponent);
+        const root = fixture.nativeElement as HTMLElement;
+        document.body.appendChild(root);
+        fixture.componentRef.setInput('profile', 'document');
+        fixture.componentRef.setInput('preserveDocumentFormatting', true);
+        fixture.componentRef.setInput('pageGeometry', { width: '210mm', height: '297mm' });
+        const picture = (width: number, height: number): string => `<p><img src="data:image/png;base64,iVBORw0KGgo=" width="${width}" height="${height}"></p>`;
+        fixture.componentInstance.content.set(`<p>Before</p>${picture(200, 100)}${picture(90, 60)}`);
+        fixture.detectChanges();
+        await settle();
+        const editor = (fixture.componentInstance as unknown as { tiptap: Editor }).tiptap, places: number[] = [];
+        editor.state.doc.descendants((node, pos) => { if (node.type.name === 'image') places.push(pos); });
+        const tabs = (): string[] => [...root.querySelectorAll<HTMLElement>('[role="tab"]')].map((tab) => tab.textContent!.trim() + (tab.getAttribute('aria-selected') === 'true' ? '*' : ''));
+        const select = async (at: number): Promise<void> => {
+            editor.view.dispatch(editor.state.tr.setSelection(NodeSelection.create(editor.state.doc, at)));
+            await settle();
+        };
+        expect(tabs()).toEqual(['Home*']);
+        await select(places[0]);
+        expect(tabs()).toEqual(['Home*', 'Picture']);
+        expect(q('picture-width'), 'its tools wait for a press').toBeNull();
+        root.querySelector<HTMLElement>('[data-tab="picture"]')!.click();
+        await settle();
+        expect([tabs(), q('picture-width')!.value]).toEqual([['Home', 'Picture*'], '200']);
+        await select(places[1]);
+        expect([tabs(), q('picture-width')!.value]).toEqual([['Home', 'Picture*'], '90']);
+        editor.commands.setTextSelection(2);
+        await settle();
+        expect([tabs(), q('picture-width')]).toEqual([['Home*'], null]);
     });
 
     it('keeps the link on a picture, given back as it came and after a new width', async () => {

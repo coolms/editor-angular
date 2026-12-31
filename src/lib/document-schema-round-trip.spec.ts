@@ -2,8 +2,10 @@ import { onTestFinished, vi } from 'vitest';
 import { TestBed, type ComponentFixture } from '@angular/core/testing';
 import { Dialog, DialogRef } from '@angular/cdk/dialog';
 import { ApplicationInitStatus } from '@angular/core';
+import { provideHttpClient } from '@angular/common/http';
+import { provideHttpClientTesting } from '@angular/common/http/testing';
 import { of } from 'rxjs';
-import { Editor, Extension, type Mark, type Node } from '@tiptap/core';
+import { Editor, Extension, InputRule, type Mark, type Node } from '@tiptap/core';
 import Blockquote from '@tiptap/extension-blockquote';
 import Bold from '@tiptap/extension-bold';
 import BulletList from '@tiptap/extension-bullet-list';
@@ -1351,5 +1353,51 @@ describe('a text the editor cannot give back whole', () => {
         expect((await open(text, { inputs: { holdsBackLosses: false } })).editable(), 'told not to').toBe('true');
         TestBed.resetTestingModule();
         expect((await open(text, { inputs: { contentAdapter: null, holdsBackLosses: true } })).editable(), 'told to').toBe('false');
+    });
+});
+
+const BOLD_TOOL: EditorToolbarNodeManifest = {
+    id: 'format:bold', group: 'format', priority: 10, icon: 'bi-type-bold', label: 'Bold', actionType: 'tiptap.toggleMark',
+    actionParams: { mark: 'bold' }, extensions: ['bold'], stateKeys: ['bold'],
+};
+
+/** The host's own: an arrow for the two signs it is typed with. */
+const ARROWS = Extension.create({
+    name: 'arrows',
+    addInputRules: () => [new InputRule({ find: /->$/, handler: ({ state, range }) => void state.tr.insertText('\u2192', range.from, range.to) })],
+});
+
+/** What typing turns into formatting: each unit's own rules, or those of the one unit the host gives, alone. */
+describe('the typing rules of the editor', () => {
+    beforeEach(() => TestBed.configureTestingModule({
+        providers: [
+            provideHttpClient(), provideHttpClientTesting(), provideCoolmsEditor(),
+            { provide: EDITOR_MANIFEST_PROVIDER, useValue: { getProfile: () => ({ contributors: [BOLD_TOOL], allowedWidgets: [] }) } },
+        ],
+    }));
+
+    async function typed(text: string, rules: Extension | null): Promise<string> {
+        const fixture = TestBed.createComponent(CoolmsEditorComponent);
+        fixture.componentRef.setInput('profile', 'chat');
+        fixture.componentRef.setInput('typingRules', rules);
+        fixture.detectChanges();
+        const written = (): (HTMLElement & { editor: Editor }) | null => (fixture.nativeElement as HTMLElement).querySelector('.ProseMirror');
+        await vi.waitFor(() => expect(written()).not.toBeNull());
+        const { view } = written()!.editor;
+        // As a browser types: each sign is offered to the rules first, and put in where none takes it.
+        for (const sign of text) {
+            const { from, to } = view.state.selection;
+            const put = () => view.state.tr.insertText(sign, from, to);
+            if (!view.someProp('handleTextInput', (handle) => handle(view, from, to, sign, put))) view.dispatch(put());
+        }
+        return fixture.componentInstance.content();
+    }
+
+    it('leaves each unit its own when the host gives none', async () => {
+        expect(await typed('**come** -> now', null)).toBe('<p><strong>come</strong> -&gt; now</p>');
+    });
+
+    it('runs the rules of the unit the host gives, and no other', async () => {
+        expect(await typed('**come** -> now', ARROWS)).toBe('<p>**come** \u2192 now</p>');
     });
 });
