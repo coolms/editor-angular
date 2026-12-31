@@ -167,7 +167,9 @@ describe("a picture's own tools", () => {
             const clipboardData = new DataTransfer();
             clipboardData.setData('text/html', html);
             editor.view.dom.dispatchEvent(new ClipboardEvent('paste', { clipboardData, bubbles: true, cancelable: true }));
-            await new Promise(resolve => setTimeout(resolve, 250));
+            // Until the intake has nothing more to read, however long that takes on a busy machine.
+            const intake = editor.state.plugins.find((one) => (one as unknown as { key: string }).key.startsWith('coolmsPictureIntake$'))!;
+            await vi.waitFor(() => { expect(intake.getState(editor.state)).toEqual([]); }, { timeout: 10_000, interval: 10 });
         };
         await paste('<p>words <img src="https://example.test/a.png"></p>');
         expect(said).toEqual([1]);
