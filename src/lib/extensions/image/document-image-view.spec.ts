@@ -9,6 +9,15 @@ import { DocumentImageNode } from './document-image-node';
 import { createPictureIntake } from './picture-intake-extension';
 import { isTurned } from './picture-source';
 
+/**
+ * Waits until no pasted picture is being read any more: each has come in by then, or was refused and said so. The intake keeps a
+ * list of what it reads, so this takes as long as the reading does, on a busy machine too.
+ */
+const picturesRead = async (editor: Editor): Promise<void> => {
+    const intake = editor.state.plugins.find((one) => (one as unknown as { key: string }).key.startsWith('coolmsPictureIntake$'))!;
+    await vi.waitFor(() => { expect(intake.getState(editor.state), 'pictures still being read').toEqual([]); }, { timeout: 10_000, interval: 10 });
+};
+
 /** A picture in a document: drawn as large as it is on paper, and resized by a corner in the same measure. */
 describe('a picture in a document', () => {
     const PIXEL = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7';
@@ -173,7 +182,7 @@ describe('a picture beside the text', () => {
         const [one, other] = [editorOf(`<p>${placed('f1')}</p>`), editorOf(`<p>Text ${placed('f1')}</p>`)];
         take(other, 'cut');
         paste(other, take(one, 'copy'), 1);
-        await new Promise((resolve) => setTimeout(resolve, 250));
+        await picturesRead(other);
         expect(said(other)).toEqual([['square', PLACE, null]]);
     });
 
@@ -233,7 +242,7 @@ describe('a picture that is pasted or dropped', () => {
     const paste = (data: Record<string, string>, files: readonly File[] = []): void => {
         editor.view.dom.dispatchEvent(new ClipboardEvent('paste', { clipboardData: holding(data, files), bubbles: true, cancelable: true }));
     };
-    const read = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 250));
+    const read = (): Promise<void> => picturesRead(editor);
     const pictures = (): Record<string, unknown>[] => {
         const out: Record<string, unknown>[] = [];
         editor.state.doc.descendants((node) => { if (node.type.name === 'image') out.push({ ...node.attrs, links: node.marks.length }); });
@@ -335,8 +344,7 @@ describe('a picture that is pasted or dropped', () => {
         expect([editor.getText(), editor.state.doc.childCount]).toEqual(['Before\n\nAfter', 2]);
 
         // With a picture selected, the new one stands behind it; much later, so that it is a step of its own.
-        await read();
-        await read();
+        await new Promise((resolve) => setTimeout(resolve, 600));
         editor.commands.setNodeSelection(7);
         editor.commands.insertPicture(LIBRARY, 'A dog');
         await read();
@@ -512,7 +520,8 @@ describe('a picture that is pasted or dropped', () => {
         const place = editor.view.dom.parentElement;
         editor.destroy();
         place?.remove();
-        await read();
+        // With the editor its list is gone: only time can show that nothing comes.
+        await new Promise((resolve) => setTimeout(resolve, 250));
         expect(leftOut).toEqual([1, 1]);
     });
 
@@ -564,13 +573,11 @@ describe('a picture that is pasted or dropped', () => {
         };
         drop(canvas.toDataURL('image/webp', 1));
         await read();
-        await read();
         expect(editor.getHTML()).toMatch(/^<p>Before<\/p><p>After<img src="data:image\/jpeg/);
         editor.commands.setContent('<p>Before</p><p>After</p>');
         noise.data[3] = 100;
         paper.putImageData(noise, 0, 0);
         drop(canvas.toDataURL('image/webp', 1));
-        await read();
         await read();
         expect(editor.getHTML(), 'what shows through stays so').toContain('<img src="data:image/png');
     });
