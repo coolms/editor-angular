@@ -11,6 +11,9 @@ predate this file would be a worse record than not having them.
 
 ## Unreleased
 
+## 2.0.0-alpha.10 (2026-12-31)
+
+- **It asks for `@coolms/document-engine` 0.1.0-alpha.14 or later**: lines beside a floating table end where they are drawn, also where the table reaches into the margin.
 - **What is typed after a link is put in follows the link.** The link stayed selected when its window closed, so the next key
   replaced the linked words, or the address that had just been put in. With the caret in a link the window gives that link the
   new address, where it put a second one into the middle of its words; and closed without an answer it gives the text the keys back.
